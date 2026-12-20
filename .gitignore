@@ -1,0 +1,27 @@
+# 本地数据与日志（不同机器配置不同，不纳入版本管理）
+data.json
+debug.log
+.screenshots/
+*.log
+
+# Python 缓存与虚拟环境
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# PyInstaller 构建产物
+build/
+dist/
+*.spec
+
+# 图标原始压缩包 / 解压目录（仅根目录 app.ico 入库）
+app_ico.zip
+app_ico/
+
+# IDE / 操作系统临时文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

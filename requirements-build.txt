@@ -1,0 +1,3 @@
+# 打包 EXE 所需依赖
+-r requirements.txt
+pyinstaller>=6.0
