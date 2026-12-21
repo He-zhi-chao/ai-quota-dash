@@ -8,6 +8,7 @@
 import calendar
 import copy
 import ctypes
+from ctypes import wintypes
 import json
 import math
 import os
@@ -26,11 +27,11 @@ from datetime import datetime, timedelta, timezone
 from tkinter import colorchooser, messagebox
 
 try:
-    # Pillow 为可选增强：存在时用 4× 超采样绘制平滑同心环；未安装则自动降级为原生 create_arc
-    from PIL import Image, ImageDraw, ImageTk
+    # Pillow 为可选增强：存在时用 4× 超采样绘制平滑同心环与克制光学发光；未安装自动降级为原生绘制
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageTk
     HAS_PIL = True
 except Exception:
-    Image = ImageDraw = ImageTk = None
+    Image = ImageChops = ImageDraw = ImageFilter = ImageTk = None
     HAS_PIL = False
 
 # ---------------- 基础配置 ----------------
@@ -47,39 +48,82 @@ BG = "#14171d"
 HEADER_BG = "#171b22"
 CARD_BG = "#1d222b"
 CARD_HOVER = "#242b36"
-CARD_BORDER = "#272e38"
-TRACK_BG = "#2d3540"
-TEXT_MAIN = "#e8edf3"
-TEXT_SUB = "#8b949e"
-TEXT_DIM = "#6b7480"
-GREEN = "#3fb950"
-YELLOW = "#d29922"
-ORANGE = "#f0883e"
-RED = "#f85149"
-SAFE_BAR = "#4b92b8"    # 底部条形图“>7 天”进度条：柔和低饱和蓝青，避免与同心环抢视觉
-SAFE_TEXT = "#6ea8cc"   # 底部条形图“>7 天”右侧剩余天数文字（略亮于条形，更易读）
+CARD_BORDER = "#2f3848"
+TRACK_BG = "#2b3444"
+RING_TRACK = "#27303f"    # 同心环底轨（较原 #2b3444 略压暗一点，衬托亮色细光弧的悬浮感）
+BAR_TRACK = "#212a38"     # 底部 30 天进度条底槽（干净极暗灰蓝，衬托悬浮发光条）
+BAR_TICK_COLOR = "#141920"  # HUD 10 / 20 天分度刻痕颜色（接近卡片底色）
+BAR_TICK_ALPHA = 138        # 分度刻痕半透明叠加（约 54%）
+TEXT_MAIN = "#f0f4f9"
+TEXT_SUB = "#a1adbd"
+TEXT_DIM = "#7f8a9b"
+GREEN = "#34e672"         # 图形 / 圆环 / 进度条：清透翠绿
+GREEN_TEXT = "#4ef086"    # 绿色系文字
+YELLOW = "#fbbf24"        # 明快琥珀黄
+YELLOW_TEXT = "#fcd34d"
+ORANGE = "#ff9f4d"
+ORANGE_TEXT = "#ffb366"
+RED = "#ff5a5f"           # 清晰亮红
+RED_TEXT = "#ff7075"
+SAFE_BAR = "#3cb8f5"      # 底部条形图“>7 天”进度条：清透亮青蓝
+SAFE_TEXT = "#7dd3fc"     # 底部条形图“>7 天”右侧剩余天数文字
+BADGE_GREEN = "#4ade80"   # 5折角标文字
+BADGE_GREEN_BORDER = "#22c55e"
+RING_LABEL = "#9aa6b8"    # 环卡左下角 5h / 周 / 月 标签：清晰浅银灰
+HEADER_ICON = "#9aa7b8"   # 标题栏右侧图标（齿轮 / 最小化 / 关闭）
 ACCENT = "#4c8dff"
-BORDER = "#2a3038"
+BORDER = "#2c3545"
 INPUT_BG = "#242a34"
 
 FONT = "Microsoft YaHei UI"
 FONT_MONO = "Consolas"
 FONT_SYM = "Segoe UI Symbol"
 
+# ---------------- 统一 3 档字号体系（pt） ----------------
+# 大号：主标题与核心数值（Bold）；中号：主体信息与数据（Bold / Regular）；小号：弱辅助与角标（Regular）
+FS_LG = 11.0    # 窗口标题、环卡标题、环心上方 5h 主百分比
+FS_MD = 9.5     # 胶囊工具名、底栏名称/剩余额度、环心下方百分比、倒计时与天数日期
+FS_SM = 8.5     # 5折/高峰角标、5h/周/月 标签、Token Plan 右侧“重置”等弱辅助
+
+
+def _pt_to_px(pt, root=None):
+    """pt → Tk 负像素字号（按当前 DPI 缩放）。Tk 正整数点字号只接受整数，无法精确表达 9.5 / 8.5。"""
+    try:
+        r = root if root is not None else tk._default_root
+        scaling = float(r.tk.call("tk", "scaling")) if r is not None else 96.0 / 72.0
+    except Exception:
+        scaling = 96.0 / 72.0
+    return -max(6, int(round(float(pt) * scaling)))
+
+
+def ui_font(pt, bold=False, mono=False, sym=False, root=None):
+    """返回统一档位的 Tk 字体元组；字号仅取 FS_LG / FS_MD / FS_SM（或按环尺寸等比缩放值）。"""
+    family = FONT_SYM if sym else (FONT_MONO if mono else FONT)
+    px = _pt_to_px(pt, root)
+    return (family, px, "bold") if bold else (family, px)
+
 WIN_W = 476            # 默认窗口宽度：顶部 6 个活跃胶囊单行排开
-WIN_MIN_W = 360        # 拖拽调宽下限
-WIN_MAX_W = 720        # 拖拽调宽上限
-RESIZE_EDGE = 5        # 左 / 右边缘拖拽热区宽度（右下角另有 12×12 角区）
+WIN_MIN_W = 420        # 拖拽缩放下限宽度
+WIN_MAX_W = 720        # 拖拽缩放上限宽度
+WIN_DEFAULT_H = 430    # 默认推荐高度（双击底边恢复）
+WIN_MIN_H = 300        # 拖拽缩放下限高度
+WIN_MAX_H = 900        # 拖拽缩放上限高度
+RESIZE_EDGE = 6        # 四边拖拽热区宽度
+RESIZE_CORNER = 14     # 四角拖拽热区尺寸
 HEADER_H = 42
-BODY_H = 540
+BODY_H = 540           # 兼容保留（窗口高度改由 window.height + 响应式布局控制）
 CARD_H = 66
 GAP = 8
 PAD_X = 12
 SUB_ROW_H = 40      # 横向大卡片内每条额度的行高（两行文字 + 细进度条）
 GROUP_HEAD_H = 28   # 横向大卡片标题区高度
 GROUP_PAD = 6
-ACTIVITY_H = 24     # 顶部活跃状态胶囊高度
-ACTIVITY_GAP = 6    # 胶囊间距
+ACTIVITY_H = 24         # 顶部活跃状态胶囊高度（三态统一）
+ACTIVITY_RADIUS = 8     # 顶部三态胶囊统一圆角半径（柔和圆角矩形，offline / idle / working 完全一致）
+ACTIVITY_GAP = 4        # 胶囊间距（小号 8.5pt 工具名 + 舒适内边距下 476 默认宽度仍保持 6 个单行）
+ACTIVITY_DOT_X = 12     # 圆点中心距胶囊左边（LED 24px 光晕完整落在胶囊内）
+ACTIVITY_TEXT_X = 20    # 工具名起点距胶囊左边（距圆点右缘 5px）
+ACTIVITY_W_PAD = 30     # 胶囊宽度固定附加量 = ACTIVITY_TEXT_X(20) + 右边留白(10)，三态恒定不跳动
 
 # 底部统一条形区（Token Plan + 订阅到期）：单行文字 + 1~3 行等比例时间条（1 行 = 30 天）
 BAR_ROW_GAP = 5
@@ -91,16 +135,21 @@ BAR_BOTTOM_PAD = 7
 RING_ORDER = ("Codex", "Antigravity", "ZCode")
 RING_COL_GAP = 10
 RING_CARD_H = 138
-RING_OUTER_D = 68      # 外环：5 小时窗口额度
-RING_OUTER_W = 6
-RING_INNER_D = 48      # 内环：周 / 月度额度
-RING_INNER_W = 5
-RING_IMG_SIZE = 76     # Pillow 图像画布（外环 68 + 4px 透明边距，便于抗锯齿）
+# 双同心环几何（基准画布 76px）：线宽与环间距均以 1× 输出像素为基准随环径等比缩放，并夹取上下限
+RING_OUTER_R = 35.0    # 外环外缘基准半径（5h 窗口；基准外径 70px）
+RING_OUTER_W = 4.58    # 外环基准线宽（默认卡片 scale≈1.42~1.51 时实际约 6.5~6.9px，与底栏 7px 细条统一）
+RING_OUTER_W_MIN, RING_OUTER_W_MAX = 5.4, 7.0
+RING_INNER_W = 3.56    # 内环基准线宽（默认卡片实际约 5.1~5.4px，略细于外环强化层级）
+RING_INNER_W_MIN, RING_INNER_W_MAX = 4.2, 5.5
+RING_GAP = 5.15        # 外/内环净间距基准（默认卡片实际约 7.3~7.8px，避免两圈光晕互糊）
+RING_GAP_MIN, RING_GAP_MAX = 6.2, 8.0
+RING_GLOW_BLUR_FACTOR = 0.82   # 细环适配：高斯模糊半径较原参数收紧约 18%
+RING_IMG_SIZE = 76     # Pillow 图像基准画布（外环外缘 70 + 透明留白）
 RING_SS = 4            # Pillow 4× 超采样
 RING_PHOTO_CACHE_MAX = 48
-RING_CY = 62           # 圆心距卡片顶部
-RING_LINE1_Y = 111     # 第一行 5h 倒计时
-RING_LINE2_Y = 125     # 第二行 周/月 倒计时
+RING_CY = 62           # 兼容旧基准（响应式布局下圆心按卡片高度动态计算）
+RING_LINE1_Y = 111     # 兼容旧基准（第一行 5h 倒计时）
+RING_LINE2_Y = 125     # 兼容旧基准（第二行 周/月 倒计时）
 
 UNITS = ["小时", "天", "周", "月"]
 UNIT_HOURS = {"小时": 1, "天": 24, "周": 168}
@@ -234,7 +283,7 @@ def fmt_remaining(sec):
 
 
 def status_color(ratio, remaining=None):
-    """额度健康度统一配色：剩余 ≤10% 或已到期红色，≤30% 黄色，其余绿色。"""
+    """额度健康度图形配色：剩余 ≤10% 或已到期红色，≤30% 黄色，其余绿色。"""
     if ratio is None:
         return TEXT_DIM
     if remaining is not None and remaining <= 0:
@@ -244,6 +293,19 @@ def status_color(ratio, remaining=None):
     if ratio <= 0.30:
         return YELLOW
     return GREEN
+
+
+def status_text_color(ratio, remaining=None):
+    """额度健康度文字配色（比图形色再提亮一档）：绿 / 黄 / 红。"""
+    if ratio is None:
+        return TEXT_DIM
+    if remaining is not None and remaining <= 0:
+        return RED_TEXT
+    if ratio <= 0.10:
+        return RED_TEXT
+    if ratio <= 0.30:
+        return YELLOW_TEXT
+    return GREEN_TEXT
 
 
 BEIJING_TZ = timezone(timedelta(hours=8))
@@ -268,27 +330,27 @@ def deepseek_peak_state(now=None):
     bj = to_beijing(now)
     wd, hm = bj.weekday(), bj.hour * 60 + bj.minute
     if wd >= 5:
-        return (False, "5折", GREEN, "DeepSeek 周末全天 5 折")
+        return (False, "5折", BADGE_GREEN, "DeepSeek 周末全天 5 折")
     if 9 * 60 <= hm < 12 * 60:
         return (True, "高峰", RED, "DeepSeek 高峰 2× · 12:00 结束")
     if 14 * 60 <= hm < 18 * 60:
         return (True, "高峰", RED, "DeepSeek 高峰 2× · 18:00 结束")
     if hm < 9 * 60:
-        return (False, "5折", GREEN, "DeepSeek 低谷 5 折 · 09:00 进入高峰")
+        return (False, "5折", BADGE_GREEN, "DeepSeek 低谷 5 折 · 09:00 进入高峰")
     if hm < 14 * 60:
-        return (False, "5折", GREEN, "DeepSeek 低谷 5 折 · 14:00 进入高峰")
+        return (False, "5折", BADGE_GREEN, "DeepSeek 低谷 5 折 · 14:00 进入高峰")
     # 工作日 18:00 之后：下一个高峰在下一个工作日 09:00
     if wd == 4:  # 周五
         tip = "DeepSeek 低谷 5 折 · 下周一 09:00 进入高峰"
     else:
         tip = "DeepSeek 低谷 5 折 · 明天 09:00 进入高峰"
-    return (False, "5折", GREEN, tip)
+    return (False, "5折", BADGE_GREEN, tip)
 
 
 def days_bar_color(remaining):
     """底部统一条形图按“绝对剩余天数”分档着色（不再按比例）。
 
-    >7 天：柔和蓝青 SAFE_BAR；≤7 天：黄；≤3 天：橙；≤1 天或已到期：红。
+    >7 天：清透亮青蓝 SAFE_BAR；≤7 天：黄；≤3 天：橙；≤1 天或已到期：红。
     """
     if remaining is None:
         return TEXT_DIM
@@ -303,16 +365,16 @@ def days_bar_color(remaining):
 
 
 def days_text_color(remaining):
-    """底部条形图右侧剩余天数文字配色：安全档用略亮的 SAFE_TEXT，预警档与条形同色。"""
+    """底部条形图右侧剩余天数文字配色：安全档 SAFE_TEXT，预警档用更亮的文字色。"""
     if remaining is None:
         return TEXT_DIM
     days = remaining / 86400.0
     if remaining <= 0 or days <= 1:
-        return RED
+        return RED_TEXT
     if days <= 3:
-        return ORANGE
+        return ORANGE_TEXT
     if days <= 7:
-        return YELLOW
+        return YELLOW_TEXT
     return SAFE_TEXT
 
 
@@ -344,49 +406,316 @@ def bar_row_metrics(count):
 
 
 # ---------------- 双同心环绘制（Pillow 可选） ----------------
-def draw_ring_pair_pil(outer_ratio, inner_ratio):
-    """用 Pillow 4× 超采样绘制透明底的双同心环 RGBA 图；未安装 Pillow 返回 None。
+RING_GLOW_PAD = 10       # 柔光晕在圆环画布四周预留的 1× 像素（不改变圆环视觉直径）
 
-    外环：5 小时窗口额度（直径 68、线宽 6）；内环：周/月度额度（直径 48、线宽 5）。
-    轨道底色 TRACK_BG，进度颜色统一按剩余额度健康度（>30% 绿 / ≤30% 黄 / ≤10% 红）。
+
+def _hex_rgb(color_hex):
+    """#rrggbb → (r, g, b)。"""
+    h = str(color_hex).lstrip("#")
+    if len(h) == 3:
+        h = "".join(ch * 2 for ch in h)
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def lerp_color(c1, c2, t):
+    """两色线性插值，t∈[0,1]，返回 #rrggbb。"""
+    t = max(0.0, min(1.0, t))
+    r1, g1, b1 = _hex_rgb(c1)
+    r2, g2, b2 = _hex_rgb(c2)
+    return "#%02x%02x%02x" % (
+        int(round(r1 + (r2 - r1) * t)),
+        int(round(g1 + (g2 - g1) * t)),
+        int(round(b1 + (b2 - b1) * t)),
+    )
+
+
+def _mix_white(color_hex, t=0.25):
+    """把颜色向白色混合 t 比例，返回 (r, g, b) 元组。"""
+    r, g, b = _hex_rgb(color_hex)
+    t = max(0.0, min(1.0, t))
+    return (int(round(r + (255 - r) * t)),
+            int(round(g + (255 - g) * t)),
+            int(round(b + (255 - b) * t)))
+
+
+def dim_brightness(color_hex, factor=0.88):
+    """按比例压低 RGB 亮度，返回 #rrggbb（用于环心下方百分比文字柔化主次）。"""
+    r, g, b = _hex_rgb(color_hex)
+    factor = max(0.0, min(1.0, factor))
+    return "#%02x%02x%02x" % (
+        int(round(r * factor)),
+        int(round(g * factor)),
+        int(round(b * factor)),
+    )
+
+
+def ring_geometry(base_size=RING_IMG_SIZE):
+    """返回 (外环半径, 外环线宽, 内环半径, 内环线宽, 环间距)，单位为 1× 输出像素。
+
+    PIL 弧线描边自 box 向内生长，因此 radius 即环外缘半径；线宽与间距随环径等比缩放，
+    并夹取上下限——缩小后不过细，放大后不重新变臃肿。
+    """
+    scale = max(0.4, float(base_size) / float(RING_IMG_SIZE))
+
+    def clamp(v, lo, hi):
+        return max(lo, min(hi, v))
+
+    outer_r = RING_OUTER_R * scale
+    outer_w = clamp(RING_OUTER_W * scale, RING_OUTER_W_MIN, RING_OUTER_W_MAX)
+    inner_w = clamp(RING_INNER_W * scale, RING_INNER_W_MIN, RING_INNER_W_MAX)
+    gap = clamp(RING_GAP * scale, RING_GAP_MIN, RING_GAP_MAX)
+    # 内环外缘半径 = 外环内缘 - 净间距；同时保证内孔至少留出容纳两行百分比的空间
+    inner_r = max(inner_w + 8.0, outer_r - outer_w - gap)
+    return outer_r, outer_w, inner_r, inner_w, gap
+
+
+def _draw_ring_arc(draw, center, radius, width, ratio, fill):
+    """在 ImageDraw 上绘制进度弧（满环 / 弧线 + 圆头端帽）；ratio 为 0~1。"""
+    width = max(1, int(round(width)))
+    box = (center - radius, center - radius, center + radius, center + radius)
+    if ratio >= 0.999:
+        draw.ellipse(box, outline=fill, width=width)
+        return
+    start = -90.0                       # 12 点钟方向起笔
+    end = start + 360.0 * ratio         # PIL 角度顺时针增长
+    draw.arc(box, start=start, end=end, fill=fill, width=width)
+    cap_r = width / 2.0
+    mid_r = radius - width / 2.0
+    for ang in (start, end):
+        rad = math.radians(ang)
+        px = center + mid_r * math.cos(rad)
+        py = center + mid_r * math.sin(rad)
+        draw.ellipse((px - cap_r, py - cap_r, px + cap_r, py + cap_r), fill=fill)
+
+
+def draw_ring_pair_pil(outer_ratio, inner_ratio, img_size=None, working=False):
+    """用 Pillow 4× 超采样绘制带克制光学辉光的纤细双同心环透明 RGBA 图；无 Pillow 返回 None。
+
+    基准 76px 画布：外环外缘半径 35（外径 70）/ 基准线宽 4.58（默认卡片实际约 6.5~6.9px），
+    内环基准线宽 3.56（默认卡片实际约 5.1~5.4px），两环净间距默认约 7.3~7.8px；
+    线宽与间距随环径等比缩放并夹取上下限。输出四周另留 RING_GLOW_PAD 透明像素承载柔光晕。
+    层次：① 外层柔光晕（加粗 1.5px + 高斯模糊，等效 1× 半径约 5~6.6px，较原参数收紧约 18%，
+             透明度 52%，working 再 +18%）
+          ② 清晰底轨（同宽、颜色略压暗，不模糊） ③ 清晰彩色进度弧
+          ④ 弧线中心 25% 白色高光细芯线（灯管质感）。
     """
     if not HAS_PIL:
         return None
-    size = RING_IMG_SIZE
+    base = int(RING_IMG_SIZE if img_size is None else max(40, img_size))
+    pad = RING_GLOW_PAD
+    out_size = base + 2 * pad
+    outer_r, outer_w, inner_r, inner_w, _ring_gap = ring_geometry(base)
     ss = RING_SS
-    big = size * ss
-    img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    c = big / 2.0
+    big = out_size * ss
+    center = big / 2.0
+    glow_blur = max(6.0, min(8.0, base / 16.0)) * RING_GLOW_BLUR_FACTOR * ss
+    glow_opacity = min(0.62, 0.52 * (1.18 if working else 1.0))
 
-    def ring(radius, width, ratio, color):
-        w = int(round(width * ss))
-        r = radius * ss
-        box = (c - r, c - r, c + r, c + r)
-        draw.ellipse(box, outline=TRACK_BG, width=w)
+    rings = ((outer_r, outer_w, outer_ratio, status_color(outer_ratio)),
+             (inner_r, inner_w, inner_ratio, status_color(inner_ratio)))
+
+    # ① 柔光晕：独立遮罩加粗后高斯模糊，压透明度后以纯色 RGBA 合成（避免黑边污染）
+    glow = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    for radius_1x, width_1x, ratio, color in rings:
         if not isinstance(ratio, (int, float)):
-            return
+            continue
         ratio = max(0.0, min(1.0, float(ratio)))
         if ratio <= 0.001:
-            return  # 0%：只保留底轨，不画残点
-        if ratio >= 0.999:
-            draw.ellipse(box, outline=color, width=w)
-            return
-        start = -90.0                       # 12 点钟方向起笔
-        end = start + 360.0 * ratio         # PIL 角度顺时针增长
-        draw.arc(box, start=start, end=end, fill=color, width=w)
-        # 圆头端帽：起笔点 + 终点（Pillow 弧线本身没有圆头）
-        cap_r = w / 2.0
-        mid_r = r - w / 2.0
-        for ang in (start, end):
-            rad = math.radians(ang)
-            px = c + mid_r * math.cos(rad)
-            py = c + mid_r * math.sin(rad)
-            draw.ellipse((px - cap_r, py - cap_r, px + cap_r, py + cap_r), fill=color)
+            continue  # 0%：不加光晕，仅保留清晰底轨
+        mask = Image.new("L", (big, big), 0)
+        md = ImageDraw.Draw(mask)
+        _draw_ring_arc(md, center, radius_1x * ss,
+                       (width_1x + 1.5) * ss, ratio, 255)
+        mask = mask.filter(ImageFilter.GaussianBlur(radius=glow_blur))
+        mask = mask.point(lambda v, k=glow_opacity: int(min(255, v * k)))
+        rgb = _hex_rgb(color)
+        layer = Image.new("RGBA", (big, big), rgb + (0,))
+        layer.putalpha(mask)
+        glow.alpha_composite(layer)
 
-    ring(RING_OUTER_D / 2.0, RING_OUTER_W, outer_ratio, status_color(outer_ratio))
-    ring(RING_INNER_D / 2.0, RING_INNER_W, inner_ratio, status_color(inner_ratio))
-    return img.resize((size, size), Image.LANCZOS)
+    img = glow
+    draw = ImageDraw.Draw(img)
+    # ② 清晰底轨 / ③ 彩色进度弧 / ④ 高光细芯线（均不参与模糊，边缘保持锐利）
+    for radius_1x, width_1x, ratio, color in rings:
+        r_big = radius_1x * ss
+        w_big = int(round(width_1x * ss))
+        box = (center - r_big, center - r_big, center + r_big, center + r_big)
+        draw.ellipse(box, outline=RING_TRACK, width=w_big)
+        if not isinstance(ratio, (int, float)):
+            continue
+        ratio = max(0.0, min(1.0, float(ratio)))
+        if ratio <= 0.001:
+            continue  # 0%：仅底轨，不画残点
+        _draw_ring_arc(draw, center, r_big, w_big, ratio, color)
+        highlight = _mix_white(color, 0.25)
+        hl_big = max(int(round(ss * 0.75)), int(round(w_big * 0.36)))
+        # 高光细芯线严格居中于彩色光弧内（PIL 描边自外缘向内生长，故半径需内缩半个差值）
+        hl_r_big = r_big - max(0.0, (w_big - hl_big) / 2.0)
+        _draw_ring_arc(draw, center, hl_r_big, hl_big, ratio, highlight)
+    return img.resize((out_size, out_size), Image.LANCZOS)
+
+
+def _bar_glow_params(row_count):
+    """底部进度条按行数返回 (模糊半径, 柔光透明度, 上下留白)：与双同心环同源的 OLED 灯管参数。
+
+    1 行粗条 4.5px / 48%；2 行中条 2.8px / 40%；3 行细条 1.8px / 33%（克制收敛，避免多行粘连）。
+    """
+    if row_count <= 1:
+        blur, opacity = 4.5, 0.48
+    elif row_count == 2:
+        blur, opacity = 2.8, 0.40
+    else:
+        blur, opacity = 1.8, 0.33
+    pad = int(math.ceil(blur * 2.0)) + 1
+    return blur, opacity, pad
+
+
+def draw_bar_rows_pil(width, rows, bar_h, bar_gap, fill_color):
+    """Pillow 2× 超采样绘制 1~3 行等比例 OLED 灯管进度条（与双同心环同源的四层发光材质）。
+
+    四层合成：① 干净极暗底槽（BAR_TRACK，无发光）
+              → ② 柔和外晕 Bloom（已填充光条遮罩高斯模糊，半径/透明度按行数自动收敛）
+              → ③ 清晰主体光条
+              → ④ 中心细亮芯（混入约 27% 白色：1 行约 2px、2 行约 1px、3 行中心 1px 适度提亮）
+    最后在整条 30 天宽度的精确 1/3（10 天）与 2/3（20 天）位置压上 1px 半透明暗色 HUD 微刻痕：
+    高度刚好覆盖每行光条本身，各行 / 各卡片垂直对齐，不额外添加数字或密集小格。
+    返回 RGBA 图（宽 width，高 total_h + 2*pad）；未安装 Pillow 返回 None。
+    """
+    if not HAS_PIL:
+        return None
+    n = max(1, len(rows))
+    blur_r, opacity, pad = _bar_glow_params(n)
+    w = max(8, int(round(width)))
+    h = max(2, int(round(bar_h)))
+    gap = max(1, int(round(bar_gap)))
+    total_h = n * h + (n - 1) * gap
+    out_h = total_h + 2 * pad
+    ss = 2
+    W, H = w * ss, out_h * ss
+    out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(out)
+    # ① 干净极暗底槽（不发光，未填充部分保持哑光）
+    for i in range(n):
+        y0 = (pad + i * (h + gap)) * ss
+        d.rounded_rectangle((0, y0, W - 1, y0 + h * ss - 1),
+                            radius=(h * ss) / 2.0, fill=BAR_TRACK)
+    # 已填充进度：构建遮罩，供 Bloom 与主体光条共用
+    mask = Image.new("L", (W, H), 0)
+    md = ImageDraw.Draw(mask)
+    shapes = []
+    for i, ratio in enumerate(rows):
+        if not isinstance(ratio, (int, float)):
+            continue
+        ratio = max(0.0, min(1.0, float(ratio)))
+        if ratio <= 0.001:
+            continue
+        y0 = (pad + i * (h + gap)) * ss
+        HB = h * ss
+        if ratio >= 0.999:
+            fw = W
+        else:
+            fw = max(HB, int(round(W * ratio)))
+        fw = max(HB, min(W, fw))
+        box = (0, y0, fw - 1, y0 + HB - 1)
+        radius = HB / 2.0
+        shapes.append((y0, box, radius, fw, HB))
+        md.rounded_rectangle(box, radius=radius, fill=255)
+    if shapes:
+        # ② 柔和外晕 Bloom：遮罩高斯模糊 → 压透明度 → 以纯色 RGBA 合成（避免透明黑边）
+        glow_mask = mask.filter(ImageFilter.GaussianBlur(radius=blur_r * ss))
+        glow_mask = glow_mask.point(lambda v, k=opacity: int(min(255, v * k)))
+        rgb = _hex_rgb(fill_color)
+        glow_layer = Image.new("RGBA", (W, H), rgb + (0,))
+        glow_layer.putalpha(glow_mask)
+        out.alpha_composite(glow_layer)
+        d = ImageDraw.Draw(out)
+        # ③ 清晰实心主体光条
+        for _y0, box, radius, _fw, _HB in shapes:
+            d.rounded_rectangle(box, radius=radius, fill=fill_color)
+        # ④ 中心细亮芯：集中在光条垂直中轴线上，与两端圆头同心内嵌
+        core_px = 2.0 if n <= 1 else 1.0
+        hl_rgba = _mix_white(fill_color, 0.27) + (255,)
+        for y0, _box, _radius, fw, HB in shapes:
+            HBc = max(2, int(round(core_px * ss)))
+            if n >= 3:
+                HBc = max(2, min(HBc, HB - 2))  # 3 行细条上下仍保留彩色边缘
+            yc = y0 + int(round((HB - HBc) / 2.0))
+            r_cap = HB / 2.0
+            r_core = HBc / 2.0
+            x1 = int(round(r_cap - r_core))
+            x2 = int(round(fw - 1 - r_cap + r_core))
+            if x2 < x1:
+                x1 = x2 = fw // 2
+            d.rounded_rectangle((x1, yc, x2, yc + HBc - 1),
+                                radius=r_core, fill=hl_rgba)
+    out1 = out.resize((w, out_h), Image.LANCZOS)
+    # ⑤ HUD 微刻痕：10 天 / 20 天（1/3、2/3）——1px 半透明暗色，仅覆盖每行光条高度，所有行/卡片垂直对齐
+    tick_layer = Image.new("RGBA", (w, out_h), (0, 0, 0, 0))
+    td = ImageDraw.Draw(tick_layer)
+    tick_fill = _hex_rgb(BAR_TICK_COLOR) + (BAR_TICK_ALPHA,)
+    x_t1 = max(1, min(w - 2, int(round(w / 3.0))))
+    x_t2 = max(1, min(w - 2, int(round(w * 2.0 / 3.0))))
+    if x_t2 <= x_t1:
+        x_t2 = min(w - 1, x_t1 + 1)
+    for i in range(n):
+        ty0 = pad + i * (h + gap)
+        ty1 = ty0 + h - 1
+        td.rectangle((x_t1, ty0, x_t1, ty1), fill=tick_fill)
+        td.rectangle((x_t2, ty0, x_t2, ty1), fill=tick_fill)
+    return Image.alpha_composite(out1, tick_layer)
+
+
+def draw_active_capsule_pil(width, height):
+    """working 态胶囊背景：暗绿底 + 极柔和内侧渐变绿光 + 清晰亮绿边框；无 Pillow 返回 None。"""
+    if not HAS_PIL:
+        return None
+    w = max(2, int(round(width)))
+    h = max(2, int(round(height)))
+    ss = 3
+    W, H = w * ss, h * ss
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    # 与 idle / offline 胶囊保持完全一致的 8px 柔和圆角
+    radius = min(float(ACTIVITY_RADIUS), h / 2.0) * ss
+    box = (0, 0, W - 1, H - 1)
+    d.rounded_rectangle(box, radius=radius, fill="#152e21")
+    # 内侧极柔和的暗绿渐变内发光：模糊描边作遮罩并裁切在胶囊内部
+    glow_mask = Image.new("L", (W, H), 0)
+    gd = ImageDraw.Draw(glow_mask)
+    gd.rounded_rectangle(box, radius=radius, outline=255,
+                         width=max(2, int(round(1.6 * ss))))
+    glow_mask = glow_mask.filter(ImageFilter.GaussianBlur(radius=2.4 * ss))
+    base_alpha = img.split()[3]
+    glow_mask = ImageChops.multiply(glow_mask, base_alpha)
+    glow_mask = glow_mask.point(lambda v: int(min(255, v * 0.42)))
+    g_rgb = _hex_rgb(GREEN)
+    layer = Image.new("RGBA", (W, H), g_rgb + (0,))
+    layer.putalpha(glow_mask)
+    img.alpha_composite(layer)
+    # 清晰亮绿边框
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle(box, radius=radius, outline=GREEN,
+                        width=max(1, int(round(1.0 * ss))))
+    return img.resize((w, h), Image.LANCZOS)
+
+
+def draw_led_glow_pil(color_hex, size=24):
+    """working 态圆点的柔和 LED 光晕 RGBA 贴图；未安装 Pillow 返回 None。"""
+    if not HAS_PIL:
+        return None
+    ss = 4
+    S = size * ss
+    mask = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(mask)
+    c = S / 2.0
+    r = 4.2 * ss
+    d.ellipse((c - r, c - r, c + r, c + r), fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(radius=4.2 * ss))
+    mask = mask.point(lambda v: int(min(255, v * 1.55)))
+    rgb = _hex_rgb(color_hex)
+    layer = Image.new("RGBA", (S, S), rgb + (0,))
+    layer.putalpha(mask)
+    return layer.resize((size, size), Image.LANCZOS)
 
 
 def round_rect(canvas, x1, y1, x2, y2, r, **kw):
@@ -714,8 +1043,21 @@ def is_transient_error(msg):
 #   TRAE        %APPDATA%/Trae CN/ModularData/ai-agent/database.db(-wal) 写入
 ACTIVITY_NAMES = ["Codex", "ZCode", "Antigravity", "DSH", "Gemini", "TRAE"]
 ACTIVITY_WINDOW_SEC = 90        # 最近一次活动写入距今 ≤ 90 秒视为“工作中”
-ACTIVITY_CACHE_SEC = 6          # 后台探针刷新间隔（主线程只读缓存）
+ACTIVITY_CACHE_SEC = 2.5        # 后台探针刷新间隔（每 2–3 秒检查一次；主线程只读缓存）
+ACTIVITY_STATES = ("offline", "idle", "working")
 ACTIVITY_TAIL_BYTES = 128 * 1024
+
+# 状态栏三态检测的默认进程名 / 窗口标题关键词（可在 ⚙ 设置 → 状态栏设置中修改或清空）
+ACTIVITY_DEFAULT_RULES = {
+    "Codex": {"process_names": "Codex.exe", "window_keywords": "codex"},
+    "ZCode": {"process_names": "ZCode.exe", "window_keywords": "zcode, 智谱"},
+    "Antigravity": {"process_names": "Antigravity.exe", "window_keywords": "antigravity"},
+    "DSH": {"process_names": "DeepSeek Harness.exe, dsh.exe",
+            "window_keywords": "deepseek harness, dsh"},
+    "Gemini": {"process_names": "Gemini.exe", "window_keywords": "gemini"},
+    "TRAE": {"process_names": "Trae CN.exe, Trae.exe, TRAE SOLO.exe",
+             "window_keywords": "trae"},
+}
 GEMINI_ACTIVE_MAX_AGE = 30 * 60  # Gemini 残留 start 状态的最长有效期，避免崩溃后一直显示工作中
 
 ZCODE_ACTIVE_EVENT_PREFIXES = ("turn.", "model.", "tool.", "ttft.", "session.event")
@@ -957,18 +1299,218 @@ _ACTIVITY_PROBES = (
 )
 
 
-def collect_activity(now=None):
-    """探测 6 个 AI 工具是否正在工作（由后台线程调用，避免阻塞 Tk 主线程）。
+class _PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", wintypes.DWORD),
+        ("cntUsage", wintypes.DWORD),
+        ("th32ProcessID", wintypes.DWORD),
+        ("th32DefaultHeapID", ctypes.c_size_t),
+        ("th32ModuleID", wintypes.DWORD),
+        ("cntThreads", wintypes.DWORD),
+        ("th32ParentProcessID", wintypes.DWORD),
+        ("pcPriClassBase", wintypes.LONG),
+        ("dwFlags", wintypes.DWORD),
+        ("szExeFile", wintypes.WCHAR * 260),
+    ]
 
-    返回 {name: {"active": bool, "age": 秒|None, "basis": 依据说明}}；单个探针异常不影响其它探针。
+
+def snapshot_process_names():
+    """Win32 进程名快照：返回当前所有进程 exe 名称的小写集合；异常安全返回空集合。"""
+    names = set()
+    if sys.platform != "win32":
+        return names
+    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+    handle = None
+    try:
+        kernel32 = ctypes.windll.kernel32
+        kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+        kernel32.Process32FirstW.argtypes = [ctypes.c_void_p,
+                                            ctypes.POINTER(_PROCESSENTRY32W)]
+        kernel32.Process32FirstW.restype = wintypes.BOOL
+        kernel32.Process32NextW.argtypes = [ctypes.c_void_p,
+                                           ctypes.POINTER(_PROCESSENTRY32W)]
+        kernel32.Process32NextW.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        handle = kernel32.CreateToolhelp32Snapshot(0x00000002, 0)  # TH32CS_SNAPPROCESS
+        if not handle or handle == INVALID_HANDLE_VALUE:
+            return names
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+        if not kernel32.Process32FirstW(handle, ctypes.byref(entry)):
+            return names
+        while True:
+            exe = (entry.szExeFile or "").strip().lower()
+            if exe:
+                names.add(exe)
+            if not kernel32.Process32NextW(handle, ctypes.byref(entry)):
+                break
+    except Exception:
+        return set()
+    finally:
+        if handle and handle != INVALID_HANDLE_VALUE:
+            try:
+                ctypes.windll.kernel32.CloseHandle(handle)
+            except Exception:
+                pass
+    return names
+
+
+def visible_window_titles():
+    """Win32 可见顶层窗口标题列表（统一转小写）；异常安全返回空列表。"""
+    titles = []
+    if sys.platform != "win32":
+        return titles
+    try:
+        user32 = ctypes.windll.user32
+        WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowTextLengthW.restype = ctypes.c_int
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
+        user32.EnumWindows.restype = wintypes.BOOL
+
+        def _callback(hwnd, _lparam):
+            try:
+                if user32.IsWindowVisible(hwnd):
+                    length = user32.GetWindowTextLengthW(hwnd)
+                    if length > 0:
+                        buf = ctypes.create_unicode_buffer(length + 1)
+                        user32.GetWindowTextW(hwnd, buf, length + 1)
+                        text = buf.value.strip().lower()
+                        if text:
+                            titles.append(text)
+            except Exception:
+                pass
+            return True
+
+        callback = WNDENUMPROC(_callback)
+        user32.EnumWindows(callback, 0)
+    except Exception:
+        return titles
+    return titles
+
+
+def split_activity_patterns(value):
+    """解析逗号分隔的配置（兼容中英文逗号），返回小写去空列表。"""
+    if not isinstance(value, str):
+        return []
+    return [p.strip().lower() for p in re.split(r"[,，]", value) if p.strip()]
+
+
+def _normalize_process_pattern(pattern):
+    p = (pattern or "").strip().lower()
+    if not p:
+        return ""
+    if "." not in p:
+        p += ".exe"
+    return p
+
+
+def resolve_activity_rules(raw=None):
+    """合并用户配置与默认规则：字段缺失时用默认值；显式空字符串表示停用对应检测方式。"""
+    raw = raw if isinstance(raw, dict) else {}
+    out = {}
+    for name in ACTIVITY_NAMES:
+        src = raw.get(name)
+        src = src if isinstance(src, dict) else {}
+        dft = ACTIVITY_DEFAULT_RULES.get(name, {})
+        item = {}
+        for field in ("process_names", "window_keywords"):
+            val = src.get(field, dft.get(field, ""))
+            if val is None:
+                val = ""
+            if not isinstance(val, str):
+                val = str(val)
+            item[field] = val
+        out[name] = item
+    return out
+
+
+def match_activity_processes(processes, process_names):
+    """返回命中配置的进程名列表（忽略大小写，可省略 .exe）。"""
+    patterns = {_normalize_process_pattern(p)
+                for p in split_activity_patterns(process_names)}
+    patterns.discard("")
+    if not patterns or not processes:
+        return []
+    return sorted({p for p in processes if p in patterns})
+
+
+def match_activity_windows(titles, window_keywords):
+    """返回命中关键词的可见窗口标题列表（忽略大小写，按包含匹配）。"""
+    keywords = split_activity_patterns(window_keywords)
+    if not keywords or not titles:
+        return []
+    return [t for t in titles if any(k in t for k in keywords)]
+
+
+def classify_activity_state(log_active, online):
+    """三态优先级：working（本地日志活跃） > idle（进程/窗口命中） > offline。"""
+    if log_active:
+        return "working"
+    if online:
+        return "idle"
+    return "offline"
+
+
+def collect_activity(now=None, rules=None):
+    """探测 6 个 AI 工具的三态（由后台线程调用，不阻塞 Tk 主线程）。
+
+    working：本地日志/会话最近有写入（优先，即使进程检测未命中）；
+    idle：本地日志无近期写入，但命中进程名或可见顶层窗口标题关键词；
+    offline：以上均未命中。
+    进程名快照与窗口标题仅通过 Win32 API（ctypes，无 subprocess）获取，异常安全。
     """
     now = time.time() if now is None else now
+    resolved = resolve_activity_rules(rules)
+    try:
+        processes = snapshot_process_names()
+    except Exception:
+        processes = set()
+    try:
+        titles = visible_window_titles()
+    except Exception:
+        titles = []
     out = {}
     for name, fn in _ACTIVITY_PROBES:
+        cfg = resolved.get(name, {})
+        matched_procs = match_activity_processes(processes, cfg.get("process_names", ""))
+        matched_wins = match_activity_windows(titles, cfg.get("window_keywords", ""))
         try:
-            out[name] = fn(now)
-        except Exception as exc:  # 探针失败按待命处理
-            out[name] = {"active": False, "age": None, "basis": "探测异常：%s" % exc}
+            log = fn(now)
+        except Exception as exc:  # 单个探针异常不影响其它工具
+            log = {"active": False, "age": None, "basis": "探测异常：%s" % exc}
+        log_active = bool(log.get("active"))
+        online = bool(matched_procs or matched_wins)
+        state = classify_activity_state(log_active, online)
+        detail = log.get("basis") or ""
+        if state == "idle":
+            parts = []
+            if matched_procs:
+                parts.append("进程: " + ", ".join(matched_procs[:2]))
+            if matched_wins:
+                parts.append("窗口: " + ", ".join(t[:36] for t in matched_wins[:2]))
+            detail = " / ".join(parts)
+        elif state == "offline":
+            detail = detail or "未匹配进程 / 窗口"
+        out[name] = {
+            "state": state,
+            "active": state == "working",
+            "log_active": log_active,
+            "process_hit": bool(matched_procs),
+            "window_hit": bool(matched_wins),
+            "matched_processes": matched_procs[:3],
+            "matched_windows": matched_wins[:3],
+            "age": log.get("age"),
+            "basis": log.get("basis") or "",
+            "detail": detail,
+        }
     return out
 
 
@@ -1015,12 +1557,12 @@ def glm_peak_state(now):
     if is_weekday and GLM_PEAK_START_HOUR <= now.hour < GLM_PEAK_END_HOUR:
         return (True, "高峰期 · %02d:00 结束" % GLM_PEAK_END_HOUR, RED)
     if not is_weekday:
-        return (False, "周末全天 5 折", GREEN)
+        return (False, "周末全天 5 折", BADGE_GREEN)
     if now.hour < GLM_PEAK_START_HOUR:
-        return (False, "错峰 5 折 · %02d:00 开始" % GLM_PEAK_START_HOUR, GREEN)
+        return (False, "错峰 5 折 · %02d:00 开始" % GLM_PEAK_START_HOUR, BADGE_GREEN)
     if now.weekday() == 4:
-        return (False, "错峰 5 折 · 下周一 14:00", GREEN)
-    return (False, "错峰 5 折 · 明天 14:00", GREEN)
+        return (False, "错峰 5 折 · 下周一 14:00", BADGE_GREEN)
+    return (False, "错峰 5 折 · 明天 14:00", BADGE_GREEN)
 
 
 # ---------------- 默认数据 ----------------
@@ -1185,28 +1727,40 @@ class TimerApp:
         self.live_updated = None
         self.live_timer = None
         self._reset_refreshed = set()
-        # 窗口宽度：读取 data.json 的 window.width 并限制在 [360, 720]
+        # 窗口尺寸：读取 data.json 的 window.width / height 并限制在合理范围
+        win_cfg = self.data.get("window", {})
         try:
-            saved_w = int(self.data.get("window", {}).get("width", WIN_W))
+            saved_w = int(win_cfg.get("width", WIN_W))
         except (TypeError, ValueError):
             saved_w = WIN_W
         self.win_w = max(WIN_MIN_W, min(WIN_MAX_W, saved_w))
-        self._resizing = None           # 正在拖拽调宽：left / right / corner
+        try:
+            saved_h = int(win_cfg.get("height", WIN_DEFAULT_H))
+        except (TypeError, ValueError):
+            saved_h = WIN_DEFAULT_H
+        self.win_h = max(WIN_MIN_H, min(WIN_MAX_H, saved_h))
+        self._resizing = None           # 正在缩放：n/s/e/w/nw/ne/sw/se
         self._resize_start_w = self.win_w
+        self._resize_start_h = self.win_h
         self._resize_start_x = 0
-        self._resize_start_geo = (0, 0)
+        self._resize_start_y = 0
+        self._resize_start_geo = (0, 0, self.win_w, self.win_h)
+        self._resize_redraw_job = None
         self._canvas_cursor = ""
         # 旧版多余的 window.view 字段已废弃：直接忽略，保存时清除
         self._hit_regions = []          # [(x1, y1, x2, y2, 条目下标)]，支持三列并排卡片
         self._font_cache = {}
-        self._ring_photos = {}          # Pillow 双同心环图像缓存（按数值变化复用）
+        self._ring_photos = {}          # Pillow 双同心环发光图像缓存（按数值/状态/尺寸复用）
+        self._capsule_photos = {}       # working 态胶囊背景缓存
+        self._led_photos = {}           # working 态 LED 圆点光晕缓存
+        self._bar_photos = {}           # 底部进度条辉光图像缓存
         self._badge = None              # ZCode 错峰徽标区域 (x1, y1, x2, y2, 完整文案)
         self._badge_hover = False
         self._dsh_rect = None           # DSH 活跃胶囊区域 (x1, y1, x2, y2, 峰谷完整说明)
         self._dsh_hover = False
         self._cursor = None             # 画布坐标下的鼠标位置
-        # 活跃状态：主线程只读缓存 self._activity，后台线程探测结果经队列回传
-        self._activity = {name: False for name in ACTIVITY_NAMES}
+        # 活跃状态：三态缓存 {名称: "offline"|"idle"|"working"}，后台线程探测经队列回传
+        self._activity = {name: "offline" for name in ACTIVITY_NAMES}
         self._activity_detail = {}
         self._activity_ts = 0.0
         self._activity_busy = False
@@ -1240,7 +1794,7 @@ class TimerApp:
     def reset_window_pos(self):
         """重置窗口位置：回到主屏右上角。"""
         w = self.win_w
-        h = self.root.winfo_height() or (HEADER_H if self.collapsed else 380)
+        h = HEADER_H if self.collapsed else self.win_h
         x = self.root.winfo_screenwidth() - w - 48
         y = 72
         x, y = self._clamp_to_screen(x, y, w, h)
@@ -1253,8 +1807,8 @@ class TimerApp:
         root.attributes("-topmost", self.topmost)
         win = self.data.get("window", {})
         sw = root.winfo_screenwidth()
-        w = self.win_w          # 已按 data.json 的 window.width 读取并夹取到 [360, 720]
-        h = HEADER_H if self.collapsed else HEADER_H + BODY_H
+        w = self.win_w          # 已按 data.json 的 window.width 读取并夹取
+        h = HEADER_H if self.collapsed else self.win_h
         vx, vy, vw, vh = self._screen_bounds()
         try:
             x = int(win.get("x", sw - w - 48))
@@ -1279,12 +1833,12 @@ class TimerApp:
         self.header = hd
 
         title = tk.Label(hd, text="仪表盘", bg=HEADER_BG, fg=TEXT_MAIN,
-                         font=(FONT, 10, "bold"))
+                         font=self._font(FS_LG, bold=True))
         title.pack(side="left", padx=(14, 0))
 
         for txt, cmd in (("✕", self.quit_app),
                          ("—", self.toggle_fold),
-                         ("⚙", self.open_editor)):
+                         ("⚙", lambda: self.open_editor(tab="activity"))):
             btn = self._header_btn(hd, txt, cmd)
             btn.pack(side="right", padx=(0, RESIZE_EDGE), pady=6)
 
@@ -1293,12 +1847,20 @@ class TimerApp:
             w.bind("<B1-Motion>", self._on_drag)
             w.bind("<ButtonRelease-1>", self._on_header_release)
 
-        # 标题栏左右边缘拖拽调宽热区（不影响标题栏拖动移动窗口）
+        # 标题栏边缘 / 顶角缩放热区（左/右边缘 + 上边缘 + 左上/右上角；不影响标题栏拖动）
         grip_l = tk.Frame(hd, bg=HEADER_BG, cursor="size_we")
         grip_l.place(x=0, y=0, width=RESIZE_EDGE, relheight=1.0)
         grip_r = tk.Frame(hd, bg=HEADER_BG, cursor="size_we")
         grip_r.place(relx=1.0, x=-RESIZE_EDGE, y=0, width=RESIZE_EDGE, relheight=1.0)
-        for grip, zone in ((grip_l, "left"), (grip_r, "right")):
+        grip_t = tk.Frame(hd, bg=HEADER_BG, cursor="size_ns")
+        grip_t.place(x=0, y=0, relwidth=1.0, height=RESIZE_EDGE)
+        grip_tl = tk.Frame(hd, bg=HEADER_BG, cursor="size_nw_se")
+        grip_tl.place(x=0, y=0, width=RESIZE_CORNER, height=RESIZE_CORNER)
+        grip_tr = tk.Frame(hd, bg=HEADER_BG, cursor="size_ne_sw")
+        grip_tr.place(relx=1.0, x=-RESIZE_CORNER, y=0,
+                      width=RESIZE_CORNER, height=RESIZE_CORNER)
+        for grip, zone in ((grip_l, "w"), (grip_r, "e"), (grip_t, "n"),
+                           (grip_tl, "nw"), (grip_tr, "ne")):
             grip.bind("<ButtonPress-1>", lambda e, z=zone: self._start_resize(z, e))
             grip.bind("<B1-Motion>", self._on_drag)
             grip.bind("<ButtonRelease-1>", self._on_release)
@@ -1307,11 +1869,11 @@ class TimerApp:
         tk.Frame(self.root, bg=BORDER, height=1).pack(fill="x", side="top")
 
     def _header_btn(self, parent, text, cmd):
-        b = tk.Label(parent, text=text, bg=HEADER_BG, fg=TEXT_SUB,
-                     font=(FONT_SYM, 12), cursor="hand2", padx=8, pady=3)
+        b = tk.Label(parent, text=text, bg=HEADER_BG, fg=HEADER_ICON,
+                     font=self._font(FS_LG, sym=True), cursor="hand2", padx=8, pady=3)
         b.bind("<Button-1>", lambda e: cmd())
         b.bind("<Enter>", lambda e: b.configure(fg=TEXT_MAIN, bg=CARD_BG))
-        b.bind("<Leave>", lambda e: b.configure(fg=TEXT_SUB, bg=HEADER_BG))
+        b.bind("<Leave>", lambda e: b.configure(fg=HEADER_ICON, bg=HEADER_BG))
         return b
 
     def _build_canvas(self):
@@ -1321,6 +1883,7 @@ class TimerApp:
         self.canvas.bind("<ButtonPress-1>", self._on_press)
         self.canvas.bind("<B1-Motion>", self._on_drag)
         self.canvas.bind("<ButtonRelease-1>", self._on_release)
+        self.canvas.bind("<Double-Button-1>", self._on_double_click)
         self.canvas.bind("<Motion>", self._on_motion)
         self.canvas.bind("<Leave>", self._on_leave)
         self.canvas.bind("<MouseWheel>", self._on_wheel)
@@ -1330,7 +1893,7 @@ class TimerApp:
     def _build_menu(self):
         self.menu = tk.Menu(self.root, tearoff=0, bg=CARD_BG, fg=TEXT_MAIN,
                             activebackground=ACCENT, activeforeground="#ffffff",
-                            bd=0, relief="flat", font=(FONT, 9))
+                            bd=0, relief="flat", font=self._font(FS_MD))
         self.menu.add_command(label="编辑此条目…", command=self._menu_edit)
         self.menu.add_command(label="添加条目…", command=lambda: self.open_editor(None, add_new=True))
         self.menu.add_command(label="立即刷新额度", command=self._refresh_live_now)
@@ -1344,9 +1907,13 @@ class TimerApp:
         self.menu.add_command(label="退出", command=self.quit_app)
         self._menu_index = None
 
-    # ---- 实时活跃状态（后台线程探测，主线程只读缓存） ----
+    # ---- 实时活跃状态（三态：offline / idle / working；后台线程探测，主线程只读缓存） ----
+    def activity_rules(self):
+        """返回 6 个状态栏工具的生效匹配配置（旧配置缺失字段时补默认值）。"""
+        return resolve_activity_rules(self.data.get("activity_rules"))
+
     def _probe_activity(self):
-        """返回缓存的活跃状态 {名称: bool}；缓存过期时触发后台刷新，不在 UI 线程做 IO。"""
+        """返回缓存的三态 {名称: 'offline'|'idle'|'working'}；缓存过期时触发后台刷新。"""
         if not self._activity_busy and time.time() - self._activity_ts >= ACTIVITY_CACHE_SEC:
             self._request_activity_probe()
         return self._activity
@@ -1356,13 +1923,15 @@ class TimerApp:
             return
         self._activity_busy = True
         self._activity_ts = time.time()
+        rules = self.activity_rules()
 
         def worker():
             try:
-                res = collect_activity()
+                res = collect_activity(rules=rules)
             except Exception as exc:
-                res = {name: {"active": False, "age": None,
-                              "basis": "探测异常：%s" % exc} for name in ACTIVITY_NAMES}
+                res = {name: {"state": "offline", "active": False, "age": None,
+                              "basis": "探测异常：%s" % exc,
+                              "detail": "探测异常"} for name in ACTIVITY_NAMES}
             self.activity_queue.put(res)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -1378,18 +1947,23 @@ class TimerApp:
             return False
         self._activity_busy = False
         self._activity_detail = latest
-        self._activity = {name: bool((latest.get(name) or {}).get("active"))
-                          for name in ACTIVITY_NAMES}
-        self._activity_ts = time.time()
+        states = {}
+        for name in ACTIVITY_NAMES:
+            rec = latest.get(name) or {}
+            st = rec.get("state")
+            if st not in ACTIVITY_STATES:
+                st = "working" if rec.get("active") else "offline"
+            states[name] = st
+        self._activity = states
         return True
 
     def _card_working(self, indices):
-        """该卡片对应的软件是否正在工作（用于左侧绿色状态竖条）。"""
+        """该卡片对应的软件是否正在工作（用于左侧绿色状态竖条，仅 working 亮起）。"""
         activity = self._probe_activity()
         for i in indices:
             item = self.items[i]
             key = activity_key_for(item, (item.get("group") or "").strip())
-            if key and activity.get(key):
+            if key and activity.get(key) == "working":
                 return True
         return False
 
@@ -1535,18 +2109,21 @@ class TimerApp:
             return right.replace(" ", "")
         return self._pct_text(slot.get("ratio"))
 
-    def _ring_photo(self, outer_ratio, inner_ratio):
-        """取（或生成）Pillow 4× 超采样同心环 PhotoImage；不可用时返回 None。"""
+    def _ring_photo(self, outer_ratio, inner_ratio, img_size=RING_IMG_SIZE, working=False):
+        """取（或生成）Pillow 4× 超采样发光同心环 PhotoImage；不可用时返回 None。"""
         if not HAS_PIL:
             return None
+        img_size = int(max(40, img_size))
         def rkey(v):
             return round(float(v), 3) if isinstance(v, (int, float)) else None
         key = (rkey(outer_ratio), rkey(inner_ratio),
-               status_color(outer_ratio), status_color(inner_ratio))
+               status_color(outer_ratio), status_color(inner_ratio),
+               img_size, bool(working))
         photo = self._ring_photos.get(key)
         if photo is not None:
             return photo
-        img = draw_ring_pair_pil(outer_ratio, inner_ratio)
+        img = draw_ring_pair_pil(outer_ratio, inner_ratio,
+                                 img_size=img_size, working=working)
         if img is None:
             return None
         try:
@@ -1561,10 +2138,80 @@ class TimerApp:
         self._ring_photos[key] = photo
         return photo
 
+    def _pil_photo(self, img, cache, key, max_entries):
+        """把 Pillow RGBA 图转成 Tk PhotoImage 并写入缓存；失败返回 None（调用方回退原生绘制）。"""
+        if img is None or not HAS_PIL:
+            return None
+        try:
+            root = getattr(self, "root", None)
+            if root is not None:
+                photo = ImageTk.PhotoImage(img, master=root)
+            else:
+                photo = ImageTk.PhotoImage(img)
+        except Exception:
+            try:
+                photo = ImageTk.PhotoImage(img)
+            except Exception:
+                return None
+        if len(cache) >= max_entries:
+            cache.clear()
+        cache[key] = photo
+        return photo
+
+    def _capsule_photo(self, width, height):
+        """working 态胶囊背景图（含内侧渐变绿光）；无 Pillow 返回 None。"""
+        if not HAS_PIL:
+            return None
+        cache = getattr(self, "_capsule_photos", None)
+        if cache is None:
+            cache = self._capsule_photos = {}
+        key = (int(round(width)), int(round(height)))
+        photo = cache.get(key)
+        if photo is not None:
+            return photo
+        img = draw_active_capsule_pil(width, height)
+        return self._pil_photo(img, cache, key, 32)
+
+    def _led_photo(self, color, size=24):
+        """working 态 LED 圆点光晕贴图；无 Pillow 返回 None。"""
+        if not HAS_PIL:
+            return None
+        cache = getattr(self, "_led_photos", None)
+        if cache is None:
+            cache = self._led_photos = {}
+        key = (color, int(size))
+        photo = cache.get(key)
+        if photo is not None:
+            return photo
+        img = draw_led_glow_pil(color, size)
+        return self._pil_photo(img, cache, key, 32)
+
+    def _bar_photo(self, width, rows, bar_h, bar_gap, fill_color):
+        """底部进度条辉光图（按宽度 / 行比例 / 颜色缓存）；无 Pillow 返回 None。"""
+        if not HAS_PIL:
+            return None
+        cache = getattr(self, "_bar_photos", None)
+        if cache is None:
+            cache = self._bar_photos = {}
+        def rkey(v):
+            return round(float(v), 3) if isinstance(v, (int, float)) else None
+        key = (int(round(width)), tuple(rkey(r) for r in rows),
+               int(bar_h), int(bar_gap), fill_color)
+        photo = cache.get(key)
+        if photo is not None:
+            return photo
+        img = draw_bar_rows_pil(width, rows, bar_h, bar_gap, fill_color)
+        return self._pil_photo(img, cache, key, 64)
+
     def _draw_ring_line(self, c, lx, rx, y, label, value, color):
-        c.create_text(lx, y, text=label, anchor="w", fill=TEXT_DIM, font=(FONT, 8))
+        c.create_text(lx, y, text=label, anchor="w", fill=RING_LABEL,
+                      font=self._font(FS_SM))
         c.create_text(rx, y, text=value, anchor="e", fill=color,
-                      font=(FONT_MONO, 8, "bold"))
+                      font=self._font(FS_MD, bold=True, mono=True))
+
+    def _font(self, pt, bold=False, mono=False, sym=False):
+        """统一字号入口：仅使用 FS_LG / FS_MD / FS_SM 三档（及环心数值的等比缩放）。"""
+        return ui_font(pt, bold=bold, mono=mono, sym=sym, root=self.root)
 
     def _font_obj(self, spec):
         f = self._font_cache.get(spec)
@@ -1573,41 +2220,100 @@ class TimerApp:
             self._font_cache[spec] = f
         return f
 
+    def _font_metrics(self, spec):
+        m = self._font_obj(spec).metrics()
+        return m.get("ascent", 12), m.get("descent", 3)
+
     def _text_width(self, text, spec):
         return self._font_obj(spec).measure(text)
 
     def _draw_activity_bar(self, c, activity, y0, now=None):
-        """顶部实时活跃状态栏：6 个软件胶囊，默认宽度单行排开，变窄时自动折行。
+        """顶部实时活跃状态栏：6 个软件三态胶囊（offline / idle / working），默认单行、窄时折行。
 
-        DSH 胶囊内紧跟小一号峰谷角标：北京时间工作日 09:00–12:00 / 14:00–18:00 显示
+        三态视觉（外轮廓完全一致：同高度 24、同 8px 柔和圆角、同舒适内边距，切换只变颜色/圆点/微光）：
+          - offline 未打开：最暗静默样式（暗灰边框/圆点/低对比度灰字，Regular）
+          - idle 已打开待命：稍提亮的深蓝灰底 + 浅灰边 + 浅灰白文字（Regular）+ 空心浅灰圆点
+          - working 干活中：暗绿底 + 绿框 + 亮绿实心圆点（LED 光晕）+ 纯白文字（Bold）
+        显示字号统一为小号体系 FS_SM（约 8.5pt），与下方环卡大标题 FS_LG（11pt Bold）形成明显主次。
+        DSH 胶囊内紧跟小号角标：北京时间工作日 09:00–12:00 / 14:00–18:00 显示
         红色「高峰」（2× 价格），其余时段与周末显示绿色「5折」；悬停显示完整说明与下一切换时刻。
         """
         x, y = PAD_X, y0
-        fnt = (FONT, 8, "bold")
-        bfnt = (FONT, 7, "bold")
+        # 胶囊文字统一下调至小号体系 FS_SM（约 8.5pt）：working 用 Bold，idle / offline 用 Regular；
+        # 相比下方环卡大标题（FS_LG 11pt Bold）拉开明显主次层级，胶囊内留出更舒适的左右边距。
+        name_b = self._font(FS_SM, bold=True)
+        name_r = self._font(FS_SM)
+        badge_spec = self._font(FS_SM)  # “5折 / 高峰”角标同属小号档
+        # 角标预留宽度取“5折 / 高峰”较宽者：跨峰谷切换与三态切换胶囊外轮廓均不跳动
+        badge_reserve = max(self._text_width("5折", badge_spec),
+                            self._text_width("高峰", badge_spec))
         _peak, dsh_badge, dsh_col, dsh_tip = deepseek_peak_state(now)
         for name in ACTIVITY_NAMES:
-            active = bool(activity.get(name))
-            name_w = self._text_width(name, fnt)
-            extra_w = 0
-            if name == "DSH":
-                extra_w = 4 + self._text_width(dsh_badge, bfnt)
-            w = name_w + 28 + extra_w
+            raw_state = activity.get(name, "offline")
+            if raw_state is True:
+                state = "working"
+            elif raw_state in ACTIVITY_STATES:
+                state = raw_state
+            else:
+                state = "offline"
+            # 名称宽度始终按 Bold / Regular 较宽者计算，保证三态外轮廓形状与大小完全一致
+            name_w = max(self._text_width(name, name_b),
+                         self._text_width(name, name_r))
+            extra_w = (4 + badge_reserve) if name == "DSH" else 0
+            w = name_w + ACTIVITY_W_PAD + extra_w
             if x + w > self.win_w - PAD_X and x > PAD_X:
                 x = PAD_X
                 y += ACTIVITY_H + ACTIVITY_GAP
-            if active:
-                fill, outline, dot, fg = "#152e21", "#2f8f53", "#4ade80", "#b9f6ca"
-            else:
-                fill, outline, dot, fg = "#1a1f27", "#252c36", "#3d4652", "#7b8592"
-            round_rect(c, x, y, x + w, y + ACTIVITY_H, ACTIVITY_H / 2.0,
-                       fill=fill, outline=outline, width=1)
             cy = y + ACTIVITY_H / 2.0
-            c.create_oval(x + 9, cy - 3, x + 15, cy + 3, fill=dot, outline="")
-            c.create_text(x + 20, cy, text=name, anchor="w", fill=fg, font=fnt)
+            if state == "working":
+                fg, spec = "#ffffff", name_b
+                # working 胶囊：Pillow 生成暗绿底 + 极柔和内侧渐变绿光 + 清晰亮绿边框（8px 圆角）
+                photo = self._capsule_photo(w, ACTIVITY_H)
+                if photo is not None:
+                    c.create_image(x, y, image=photo, anchor="nw")
+                else:
+                    round_rect(c, x, y, x + w, y + ACTIVITY_H, ACTIVITY_RADIUS,
+                               fill="#152e21", outline="#34f57e", width=1)
+                    # 无 Pillow 兜底：用 2 层近似内发光边替代渐变
+                    for inset, mix in ((1.4, 0.28), (2.8, 0.12)):
+                        round_rect(c, x + inset, y + inset, x + w - inset,
+                                   y + ACTIVITY_H - inset,
+                                   max(2, ACTIVITY_RADIUS - inset), fill="",
+                                   outline=lerp_color("#152e21", "#34f57e", mix),
+                                   width=1)
+            elif state == "idle":
+                fg, spec = "#e2e8f0", name_r
+                round_rect(c, x, y, x + w, y + ACTIVITY_H, ACTIVITY_RADIUS,
+                           fill="#1f2937", outline="#4a5568", width=1)
+            else:
+                fg, spec = "#7b8592", name_r
+                round_rect(c, x, y, x + w, y + ACTIVITY_H, ACTIVITY_RADIUS,
+                           fill="#1a1f27", outline="#252c36", width=1)
+            dot_cx = x + ACTIVITY_DOT_X
+            if state == "working":
+                # LED 圆点柔光光晕（Pillow 透明贴图；缺失时退化为 2 层过渡圆）
+                glow = self._led_photo("#34f57e", 24)
+                if glow is not None:
+                    c.create_image(dot_cx, cy, image=glow, anchor="center")
+                else:
+                    c.create_oval(dot_cx - 8, cy - 8, dot_cx + 8, cy + 8,
+                                  fill="#173a28", outline="")
+                    c.create_oval(dot_cx - 6, cy - 6, dot_cx + 6, cy + 6,
+                                  fill="#1b4f31", outline="")
+                c.create_oval(dot_cx - 3, cy - 3, dot_cx + 3, cy + 3,
+                              fill="#34f57e", outline="")
+            elif state == "idle":
+                # 空心浅灰圆点：已打开待命，干净哑光、不加任何发光
+                c.create_oval(dot_cx - 3, cy - 2.6, dot_cx + 3, cy + 2.6,
+                              fill="", outline="#a3b3c6", width=1.5)
+            else:
+                c.create_oval(dot_cx - 3, cy - 3, dot_cx + 3, cy + 3,
+                              fill="#3d4652", outline="")
+            c.create_text(x + ACTIVITY_TEXT_X, cy, text=name, anchor="w",
+                          fill=fg, font=spec)
             if name == "DSH":
-                c.create_text(x + 20 + name_w + 4, cy, text=dsh_badge,
-                              anchor="w", fill=dsh_col, font=bfnt)
+                c.create_text(x + ACTIVITY_TEXT_X + name_w + 4, cy, text=dsh_badge,
+                              anchor="w", fill=dsh_col, font=badge_spec)
                 self._dsh_rect = (x, y, x + w, y + ACTIVITY_H, dsh_tip)
             x += w + ACTIVITY_GAP
         return y + ACTIVITY_H + 8
@@ -1628,12 +2334,32 @@ class TimerApp:
 
         # ② 第二层：三大主力双同心环横排区（Codex / Antigravity / ZCode）
         ring_groups, other_cards, bar_rows = self._split_items()
+        has_rings = any(ring_groups.values())
         if not self.items:
             c.create_text(self.win_w / 2, y + 70, text="暂无条目\n右键点击此处添加",
-                          fill=TEXT_DIM, font=(FONT, 10), justify="center")
+                          fill=TEXT_DIM, font=self._font(FS_MD), justify="center")
             y += 160
-        if any(ring_groups.values()):
-            y = self._draw_ring_row(c, ring_groups, now, y) + GAP
+
+        # 响应式纵向分配：按窗口可用高度放大同心环、舒展底部条形区，避免底部大片留白
+        view_h = max(120, int(self.win_h) - HEADER_H - 1)
+        other_total = 0.0
+        for indices in other_cards:
+            h = (CARD_H if len(indices) == 1
+                 else GROUP_HEAD_H + len(indices) * SUB_ROW_H + GROUP_PAD)
+            other_total += h + GAP
+        bars_base = self._bars_base_height(bar_rows, now) if bar_rows else 0.0
+        base_total = (y + ((RING_CARD_H + GAP) if has_rings else 0.0)
+                      + other_total + bars_base + 6)
+        extra = max(0.0, view_h - base_total)
+        ring_card_h = RING_CARD_H
+        if has_rings:
+            col_w = self._ring_col_width()
+            # 环卡最大高度：宽度受限后仍预留一定呼吸空间，避免多余高度全压到底部条形区
+            max_ring_h = max(RING_CARD_H, int(col_w - 20 + 62 + 100))
+            ring_card_h = min(max_ring_h, int(round(RING_CARD_H + extra * 0.65)))
+            y = self._draw_ring_row(c, ring_groups, now, y, ring_card_h) + GAP
+        used_by_rings = (ring_card_h - RING_CARD_H) if has_rings else 0.0
+        bar_style = self._bar_layout_style(max(0.0, extra - used_by_rings), len(bar_rows))
 
         # ③ 其余 AI 额度横向卡片（如有自建条目；默认数据为空）
         for indices in other_cards:
@@ -1648,7 +2374,7 @@ class TimerApp:
 
         # ④ 底部统一条形区：Token Plan 在最上方，紧接订阅到期条目
         if bar_rows:
-            y = self._draw_bars(c, bar_rows, now, y)
+            y = self._draw_bars(c, bar_rows, now, y, bar_style)
 
         # 悬停提示：ZCode 错峰徽标（完整文案）/ DSH 峰谷角标（完整说明与下一切换时刻）
         if self._cursor:
@@ -1661,39 +2387,47 @@ class TimerApp:
                     self._draw_tip_box(c, rect, x=(bx1 - 8) if align_left else None)
                     break
 
-        content_h = max(y + 6, 120)
+        content_h = max(int(round(y + 6)), int(view_h), 120)
         c.configure(scrollregion=(0, 0, self.win_w, content_h))
-        self._fit_height(content_h)
         try:
-            view_h = max(0, (self.root.winfo_height() or 0) - HEADER_H - 1)
-            if content_h <= view_h:
+            if content_h <= view_h + 1:
                 c.yview_moveto(0)
         except tk.TclError:
             pass
 
-    def _draw_ring_row(self, c, ring_groups, now, y):
-        """第二层：Codex / Antigravity / ZCode 三列等宽双同心环卡片（列宽随窗口自适应）。"""
+    def _ring_col_width(self):
+        """三列同心环卡片单列宽度（随窗口宽度等分）。"""
         total_w = self.win_w - 2 * PAD_X
-        col_w = (total_w - 2 * RING_COL_GAP) / 3.0
+        return (total_w - 2 * RING_COL_GAP) / 3.0
+
+    def _draw_ring_row(self, c, ring_groups, now, y, card_h=RING_CARD_H):
+        """第二层：Codex / Antigravity / ZCode 三列等宽双同心环卡片（尺寸随窗口宽高自适应）。"""
+        col_w = self._ring_col_width()
         for col, key in enumerate(RING_ORDER):
             indices = ring_groups.get(key)
             if not indices:
                 continue
             x1 = PAD_X + col * (col_w + RING_COL_GAP)
-            self._draw_ring_card(c, key, indices, now, x1, y, col_w, RING_CARD_H)
-            self._hit_regions.append((x1, y, x1 + col_w, y + RING_CARD_H, indices[0]))
-        return y + RING_CARD_H
+            self._draw_ring_card(c, key, indices, now, x1, y, col_w, card_h)
+            self._hit_regions.append((x1, y, x1 + col_w, y + card_h, indices[0]))
+        return y + card_h
 
     def _draw_ring_card(self, c, key, indices, now, x1, y, width, height):
-        """单列双同心环卡片：外环 5h、内环 周/月，圆心两行百分比 + 下方两行倒计时。"""
+        """单列双同心环卡片：外环 5h、内环 周/月；圆环随卡片可用宽高缩放并保持正圆。"""
         x2 = x1 + width
         hovered = self.hover_index in indices
         working = self._card_working(indices)
         if working:
             bg, outline = "#1b2521", GREEN
+            round_rect(c, x1, y, x2, y + height, 12, fill=bg, outline=outline, width=1)
+            # 亮绿外框内侧叠 3 层快速衰减的绿色溢光边（模拟边框向卡内散出的柔和光）
+            for inset, mix, stroke in ((1.3, 0.40, 2), (2.8, 0.20, 2), (4.4, 0.09, 1)):
+                round_rect(c, x1 + inset, y + inset, x2 - inset, y + height - inset,
+                           max(4, 12 - inset), fill="",
+                           outline=lerp_color(bg, GREEN, mix), width=stroke)
         else:
             bg, outline = (CARD_HOVER if hovered else CARD_BG), CARD_BORDER
-        round_rect(c, x1, y, x2, y + height, 12, fill=bg, outline=outline, width=1)
+            round_rect(c, x1, y, x2, y + height, 12, fill=bg, outline=outline, width=1)
 
         short, long_ = self._ring_items(indices)
         short_slot = self._ring_slot(short, now) if short is not None else None
@@ -1702,18 +2436,33 @@ class TimerApp:
         inner_ratio = long_slot["ratio"] if long_slot else None
         outer_col = status_color(outer_ratio) if outer_ratio is not None else TEXT_DIM
         inner_col = status_color(inner_ratio) if inner_ratio is not None else TEXT_DIM
+        outer_txt = status_text_color(outer_ratio) if outer_ratio is not None else TEXT_DIM
+        inner_txt = status_text_color(inner_ratio) if inner_ratio is not None else TEXT_DIM
 
+        # 响应式布局：两行倒计时贴底，圆环占据中间区域；直径取卡片可用宽高的较小值
+        line2_y = y + height - 13
+        line1_y = line2_y - 14
+        ring_top = y + 24
+        ring_bottom = line1_y - 11
+        avail_h = max(48.0, ring_bottom - ring_top)
+        avail_w = max(48.0, width - 20.0)
+        img_size = int(min(avail_w, avail_h))
         cx = x1 + width / 2.0
-        cy = y + RING_CY
-        photo = self._ring_photo(outer_ratio, inner_ratio)
+        cy = (ring_top + ring_bottom) / 2.0
+        scale = img_size / float(RING_IMG_SIZE)
+        photo = self._ring_photo(outer_ratio, inner_ratio, img_size, working=working)
         if photo is not None:
-            # Pillow 4× 超采样平滑同心环（按数值缓存，倒计时每秒刷新时直接复用）
+            # Pillow 4× 超采样平滑同心环（按数值与尺寸缓存，倒计时每秒刷新时直接复用）
             c.create_image(cx, cy, image=photo, anchor="center")
         else:
-            # 未安装 Pillow：降级为原生 create_arc
-            def ring(r, w, ratio, col):
+            # 未安装 Pillow：降级为原生 create_arc（沿用同一套纤细环几何与缩放上下限，100% 用 -359.9° 避免消失）
+            o_r, o_w, i_r, i_w, _ring_gap = ring_geometry(img_size)
+
+            def ring(radius, stroke, ratio, col):
+                r = radius
+                w = max(2, int(round(stroke)))
                 c.create_oval(cx - r, cy - r, cx + r, cy + r,
-                              outline=TRACK_BG, width=w)
+                              outline=RING_TRACK, width=w)
                 if isinstance(ratio, (int, float)):
                     ratio = max(0.0, min(1.0, float(ratio)))
                     if ratio > 0.001:
@@ -1721,46 +2470,52 @@ class TimerApp:
                                      start=90, extent=-359.9 * ratio,
                                      style="arc", outline=col, width=w)
 
-            ring(RING_OUTER_D / 2.0, RING_OUTER_W, outer_ratio, outer_col)
-            ring(RING_INNER_D / 2.0, RING_INNER_W, inner_ratio, inner_col)
+            ring(o_r, o_w, outer_ratio, outer_col)
+            ring(i_r, i_w, inner_ratio, inner_col)
 
-        # 圆心：外环（5h）在上、内环（周/月）在下的两行等宽百分比
-        c.create_text(cx, cy - 7, text=self._pct_text(outer_ratio), fill=outer_col,
-                      font=(FONT_MONO, 9, "bold"))
-        c.create_text(cx, cy + 7, text=self._pct_text(inner_ratio), fill=inner_col,
-                      font=(FONT_MONO, 8, "bold"))
+        # 圆心：上 = 外环 5h 主百分比（大号 Bold 高亮）；下 = 内环 周/月 百分比（中号 Regular，亮度低约 12%）
+        outer_pt = max(FS_LG, min(16.0, FS_LG * scale))
+        inner_pt = max(FS_MD, min(13.0, FS_MD * scale))
+        pct_offset = max(9.5, min(14.0, 9.5 * scale))
+        inner_txt_dim = dim_brightness(inner_txt, 0.88)
+        c.create_text(cx, cy - pct_offset, text=self._pct_text(outer_ratio),
+                      fill=outer_txt,
+                      font=self._font(outer_pt, bold=True, mono=True))
+        c.create_text(cx, cy + pct_offset, text=self._pct_text(inner_ratio),
+                      fill=inner_txt_dim,
+                      font=self._font(inner_pt, mono=True))
 
-        # 顶部：品牌色圆点 + 工具名；ZCode 右上角紧凑错峰徽标（悬停看完整文案）
+        # 顶部：品牌色圆点 + 工具名（大号 Bold）；ZCode 右上角紧凑错峰徽标（小号 Regular）
         first = self.items[indices[0]]
         dot = first.get("color") or PALETTE[indices[0] % len(PALETTE)]
         c.create_oval(x1 + 9, y + 12, x1 + 15, y + 18, fill=dot, outline="")
         c.create_text(x1 + 20, y + 15, text=key, anchor="w", fill=TEXT_MAIN,
-                      font=(FONT, 9, "bold"))
+                      font=self._font(FS_LG, bold=True))
         if key == "ZCode":
             peak, full, bcol = glm_peak_state(now)
             badge = "高峰" if peak else "5折"
-            bfnt = (FONT, 7, "bold")
+            bfnt = self._font(FS_SM)
             bw = self._text_width(badge, bfnt) + 10
             bx1, bx2 = x2 - 7 - bw, x2 - 7
             by1, by2 = y + 7, y + 23
             round_rect(c, bx1, by1, bx2, by2, 7,
                        fill=("#2a1a1a" if peak else "#17261d"),
-                       outline=("#7a3030" if peak else "#2f6b46"), width=1)
+                       outline=("#9c4040" if peak else BADGE_GREEN_BORDER), width=1)
             c.create_text((bx1 + bx2) / 2.0, (by1 + by2) / 2.0, text=badge,
                           fill=bcol, font=bfnt)
             self._badge = (bx1, by1, bx2, by2, full)
 
-        # 下方两行紧凑倒计时
-        self._draw_ring_line(c, x1 + 9, x2 - 9, y + RING_LINE1_Y, "5h",
-                             self._outer_text(short_slot), outer_col)
+        # 下方两行紧凑倒计时（贴底，文字色提亮）
+        self._draw_ring_line(c, x1 + 9, x2 - 9, line1_y, "5h",
+                             self._outer_text(short_slot), outer_txt)
         ilabel = "月" if (long_ is not None and self._ring_is_monthly(long_)) else "周"
-        self._draw_ring_line(c, x1 + 9, x2 - 9, y + RING_LINE2_Y, ilabel,
-                             self._inner_text(long_slot), inner_col)
+        self._draw_ring_line(c, x1 + 9, x2 - 9, line2_y, ilabel,
+                             self._inner_text(long_slot), inner_txt)
 
     def _draw_tip_box(self, c, rect, x=None):
         """圆角悬停提示框：ZCode 错峰徽标 / DSH 峰谷角标共用。"""
         _bx1, _by1, _bx2, by2, text = rect
-        fnt = (FONT, 8)
+        fnt = self._font(FS_SM)
         box_w = self._text_width(text, fnt) + 18
         box_h = 24
         if x is None:
@@ -1773,21 +2528,28 @@ class TimerApp:
         c.create_text(x + box_w / 2.0, y + box_h / 2.0, text=text,
                       fill=TEXT_MAIN, font=fnt)
 
-    def _fit_height(self, content_h):
-        """窗口高度贴合内容（不超过可见桌面），拖动中不调整。"""
-        if self.collapsed or self._moved:
-            return
-        _vx, _vy, _vw, vh = self._screen_bounds()
-        need = HEADER_H + 1 + max(int(content_h), 120)
-        need = min(need, max(HEADER_H + 120, vh - 120))
-        try:
-            cur_w = self.win_w      # 用当前逻辑宽度，避免拖拽调宽时被旧 winfo 宽度回退
-            if abs(self.root.winfo_height() - need) > 1:
-                x, y = self.root.winfo_x(), self.root.winfo_y()
-                x, y = self._clamp_to_screen(x, y, cur_w, need)
-                self.root.geometry("%dx%d+%d+%d" % (cur_w, need, x, y))
-        except tk.TclError:
-            pass
+    def _bars_base_height(self, indices, now):
+        """底部条形区在默认内边距 / 行距下的总高度（用于响应式高度分配）。"""
+        if not indices:
+            return 0.0
+        total = 14.0
+        for idx in indices:
+            info = self._bar_info(self.items[idx], now)
+            rows = bar_rows_for(info.get("remaining"))
+            bar_h, bar_gap = bar_row_metrics(len(rows))
+            bar_total = len(rows) * bar_h + (len(rows) - 1) * bar_gap
+            total += BAR_BARS_TOP + bar_total + BAR_BOTTOM_PAD + BAR_ROW_GAP
+        return total - BAR_ROW_GAP
+
+    def _bar_layout_style(self, extra_h, count):
+        """把多余纵向空间均匀分配到行内边距与行间距，保持底部条形区视觉均衡。"""
+        if count <= 0:
+            return {"gap": BAR_ROW_GAP, "row_extra": 0.0}
+        extra = max(0.0, float(extra_h))
+        gap_extra = min(4.0, extra / float(count) * 0.15)
+        gaps_total = gap_extra * max(0, count - 1)
+        row_extra = max(0.0, extra - gaps_total) / float(count)
+        return {"gap": BAR_ROW_GAP + gap_extra, "row_extra": row_extra}
 
     def _bar_info(self, item, now):
         """底部统一条形行的数据：剩余秒数 / 目标时刻 / 品牌色 / Token Plan 剩余文案等。"""
@@ -1814,11 +2576,11 @@ class TimerApp:
                         "extra": "", "col": brand, "error": ""}
             if not ok:
                 return {"ok": False, "remaining": None, "when": None, "kind": "live",
-                        "quota": "获取失败", "quota_col": RED, "stale": False,
+                        "quota": "获取失败", "quota_col": RED_TEXT, "stale": False,
                         "extra": "", "col": brand, "error": ""}
             quota_txt = detail or (rtext if when is None else "")
             return {"ok": True, "remaining": rem, "when": when, "kind": "live",
-                    "quota": quota_txt, "quota_col": status_color(ratio),
+                    "quota": quota_txt, "quota_col": status_text_color(ratio),
                     "stale": stale, "extra": extra or (rtext if when is None else ""),
                     "col": brand, "error": ""}
         # cycle 兜底
@@ -1849,14 +2611,25 @@ class TimerApp:
             return ("已到期 · %s" % target) if kind == "deadline" else ("已过期 · %s" % target)
         return "%d天 · %s" % (int(rem // 86400), target)
 
-    def _draw_bars(self, c, indices, now, y):
+    def _draw_bars(self, c, indices, now, y, style=None):
         """底部统一条形区：Token Plan 在上、订阅到期在后；统一单行文字 + 1~3 行等比例时间条。
 
-        · 左侧：品牌色圆点 + 名称；仅 Token Plan 在名称后附剩余额度（按额度健康度着色，
-          过期时附黄色「待更新」）
-        · 右侧：剩余天数 + 目标日期（右对齐），与进度条统一按绝对剩余天数着色
+        · 左侧：品牌色圆点 + 名称（与环卡标题一致的大号 11pt Bold 纯白文字，与彩点垂直居中）；
+          仅 Token Plan 在名称后附剩余额度（中号 9.5pt，按额度健康度着色，过期时附黄色「待更新」）
+        · 右侧：剩余天数 + 目标日期（中号等宽 Bold，右对齐），与进度条统一按绝对剩余天数着色；
+          「重置」为小号 8.5pt Regular 浅灰字
         · 进度条：1 行 = 30 天，最多 3 行；1 行高 7px，2 行 5px，3 行 3px（行距 2px）
+        · 高度富余时由 style 增加行内边距与行间距，保持整体均衡、底部不留白
         """
+        style = style or {}
+        row_gap = float(style.get("gap", BAR_ROW_GAP))
+        row_extra = float(style.get("row_extra", 0.0))
+        shift = row_extra / 2.0
+        # 条目名称与上方圆环卡片标题完全一致：大号 11pt Bold，纯白文字（与环卡标题同色 TEXT_MAIN）
+        name_spec = self._font(FS_LG, bold=True)
+        quota_spec = self._font(FS_MD)
+        aux_spec = self._font(FS_SM)
+        days_spec = self._font(FS_MD, bold=True, mono=True)
         y += 6
         c.create_line(PAD_X, y, self.win_w - PAD_X, y, fill=BORDER)
         y += 8
@@ -1866,11 +2639,11 @@ class TimerApp:
             rows = bar_rows_for(info.get("remaining"))
             bar_h, bar_gap = bar_row_metrics(len(rows))
             bar_total = len(rows) * bar_h + (len(rows) - 1) * bar_gap
-            row_h = BAR_BARS_TOP + bar_total + BAR_BOTTOM_PAD
+            row_h = BAR_BARS_TOP + bar_total + BAR_BOTTOM_PAD + row_extra
             hovered = self.hover_index == idx
             round_rect(c, PAD_X, y, self.win_w - PAD_X, y + row_h, 8,
                        fill=(CARD_HOVER if hovered else "#191d24"), outline="")
-            cy = y + BAR_TEXT_CY
+            cy = y + BAR_TEXT_CY + shift
             x_left = PAD_X + 12
             x_right = self.win_w - PAD_X - 12
             dot = info.get("col") or PALETTE[idx % len(PALETTE)]
@@ -1879,45 +2652,67 @@ class TimerApp:
             if len(name) > 14:
                 name = name[:13] + "…"
             c.create_text(x_left + 12, cy, text=name, anchor="w",
-                          fill=TEXT_MAIN, font=(FONT, 9))
+                          fill=TEXT_MAIN, font=name_spec)  # 大号 Bold 纯白，与左侧彩点同心垂直居中
             # Token Plan 名称后的剩余额度标注（按额度比例着色；过期时附「待更新」）
             quota_txt = info.get("quota") or ""
             if quota_txt:
-                nx = x_left + 12 + self._text_width(name, (FONT, 9)) + 8
+                nx = x_left + 12 + self._text_width(name, name_spec) + 8
                 c.create_text(nx, cy, text=quota_txt, anchor="w",
-                              fill=info.get("quota_col") or TEXT_DIM, font=(FONT, 8))
+                              fill=info.get("quota_col") or TEXT_DIM, font=quota_spec)
                 if info.get("stale"):
-                    qx = nx + self._text_width(quota_txt, (FONT, 8)) + 5
+                    qx = nx + self._text_width(quota_txt, quota_spec) + 5
                     c.create_text(qx, cy, text="待更新", anchor="w",
-                                  fill=YELLOW, font=(FONT, 8, "bold"))
-            # 右侧剩余天数 + 目标日期（安全档文字用略亮的 SAFE_TEXT）
+                                  fill=YELLOW_TEXT, font=aux_spec)
+            # 右侧剩余天数 + 目标日期（中号）；Token Plan 的“重置”拆出为小号 Regular 浅灰字并与左侧数字基线对齐
             days_col = days_text_color(info.get("remaining"))
             right_txt = self._bar_days_text(info)
             if info.get("ok") is None:
                 right_txt, days_col = "—", TEXT_DIM
             elif info.get("ok") is False and info.get("error"):
-                right_txt, days_col = info["error"], RED
-            c.create_text(x_right, cy, text=right_txt, anchor="e",
-                          fill=days_col, font=(FONT_MONO, 8, "bold"))
-            # 1 行 = 30 天，最多 3 行的等比例时间条
+                right_txt, days_col = info["error"], RED_TEXT
+            suffix = ""
+            if right_txt.endswith(" 重置"):
+                right_txt = right_txt[:-3]
+                suffix = "重置"
+            if suffix:
+                asc_m, desc_m = self._font_metrics(days_spec)
+                baseline_y = cy + (asc_m - desc_m) / 2.0
+                asc_s, desc_s = self._font_metrics(aux_spec)
+                suffix_y = baseline_y - (asc_s - desc_s) / 2.0
+                sw = self._text_width(suffix, aux_spec)
+                c.create_text(x_right - sw - 4, cy, text=right_txt, anchor="e",
+                              fill=days_col, font=days_spec)
+                c.create_text(x_right, suffix_y, text=suffix, anchor="e",
+                              fill=TEXT_SUB, font=aux_spec)
+            else:
+                c.create_text(x_right, cy, text=right_txt, anchor="e",
+                              fill=days_col, font=days_spec)
+            # 1 行 = 30 天，最多 3 行的等比例时间条（底槽 BAR_TRACK 略提亮）
             bar_col = days_bar_color(info.get("remaining"))
             if info.get("ok") is None:
                 bar_col = TEXT_DIM
             elif info.get("ok") is False:
                 bar_col = RED
             bx1, bx2 = x_left, x_right
-            by = y + BAR_BARS_TOP
-            for ratio in rows:
-                round_rect(c, bx1, by, bx2, by + bar_h, bar_h / 2.0,
-                           fill=TRACK_BG, outline="")
-                if ratio > 0.001:
-                    fill_w = (bx2 - bx1) * max(0.0, min(1.0, ratio))
-                    round_rect(c, bx1, by, bx1 + max(fill_w, bar_h), by + bar_h,
-                               bar_h / 2.0, fill=bar_col, outline="")
-                by += bar_h + bar_gap
+            by = y + BAR_BARS_TOP + shift
+            photo = self._bar_photo(bx2 - bx1, rows, bar_h, bar_gap, bar_col)
+            if photo is not None:
+                # Pillow 2× 超采样：极暗底槽 → Bloom 柔光 → 主体光条 → 中心亮芯 + 10/20 天 HUD 微刻痕
+                _blur_r, _opacity, glow_pad = _bar_glow_params(len(rows))
+                c.create_image(bx1, by - glow_pad, image=photo, anchor="nw")
+            else:
+                # 无 Pillow 兜底：纯色 Tkinter 绘制（不发光）
+                for ratio in rows:
+                    round_rect(c, bx1, by, bx2, by + bar_h, bar_h / 2.0,
+                               fill=BAR_TRACK, outline="")
+                    if ratio > 0.001:
+                        fill_w = (bx2 - bx1) * max(0.0, min(1.0, ratio))
+                        round_rect(c, bx1, by, bx1 + max(fill_w, bar_h), by + bar_h,
+                                   bar_h / 2.0, fill=bar_col, outline="")
+                    by += bar_h + bar_gap
             self._hit_regions.append((PAD_X, y, self.win_w - PAD_X, y + row_h, idx))
-            y += row_h + BAR_ROW_GAP
-        return y - BAR_ROW_GAP
+            y += row_h + row_gap
+        return y - row_gap
 
     def _draw_group_card(self, c, indices, now, y, height):
         x1, x2 = PAD_X, self.win_w - PAD_X
@@ -1933,12 +2728,12 @@ class TimerApp:
         c.create_oval(x1 + 14, y + 13, x1 + 22, y + 21, fill=dot, outline="")
         group_name = (first.get("group") or "").strip()
         c.create_text(x1 + 30, y + 17, text=group_name, anchor="w",
-                      fill=TEXT_MAIN, font=(FONT, 10, "bold"))
+                      fill=TEXT_MAIN, font=self._font(FS_LG, bold=True))
         if any(self.items[i].get("type") == "live"
                and self.items[i].get("source") == "bigmodel" for i in indices):
             _peak, badge, badge_col = glm_peak_state(now)
             c.create_text(x2 - 14, y + 17, text=badge, anchor="e",
-                          fill=badge_col, font=(FONT, 8, "bold"))
+                          fill=badge_col, font=self._font(FS_SM))
         row_y = y + GROUP_HEAD_H
         for idx in indices:
             self._draw_sub_row(c, self.items[idx], now, row_y)
@@ -1950,17 +2745,17 @@ class TimerApp:
         label = self._sub_label(item)
         ok, ratio, right, extra, col = self._row_parts(item, now)
         c.create_text(bx1, y0 + 9, text=label, anchor="w",
-                      fill=TEXT_MAIN, font=(FONT, 9))
+                      fill=TEXT_MAIN, font=self._font(FS_MD))
         c.create_text(bx2, y0 + 9, text=right, anchor="e",
-                      fill=col, font=(FONT_MONO, 10, "bold"))
+                      fill=col, font=self._font(FS_MD, bold=True, mono=True))
         if extra:
             c.create_text(bx1, y0 + 23, text=extra, anchor="w",
-                          fill=TEXT_DIM, font=(FONT, 8))
+                          fill=TEXT_DIM, font=self._font(FS_SM))
         stale = (item.get("type") == "live" and ok
                  and self.live_stale.get(item.get("source") or "bigmodel"))
         if stale:
             c.create_text(bx2, y0 + 23, text="待更新", anchor="e",
-                          fill=YELLOW, font=(FONT, 8, "bold"))
+                          fill=YELLOW, font=self._font(FS_SM))
         round_rect(c, bx1, y0 + 31, bx2, y0 + 35, 2, fill=TRACK_BG, outline="")
         if ok and ratio and ratio > 0:
             w = (bx2 - bx1) * ratio
@@ -1992,7 +2787,7 @@ class TimerApp:
         if st is None:
             return (False, None, "待设置", "", RED)
         ratio, rem = st["ratio"], st["remaining"]
-        col = status_color(ratio, rem)
+        col = status_text_color(ratio, rem)
         return (True, ratio, fmt_remaining(rem), st["label"], col)
 
     def _draw_card(self, c, idx, item, now, y):
@@ -2010,7 +2805,7 @@ class TimerApp:
         if len(name) > 14:
             name = name[:13] + "…"
         c.create_text(x1 + 30, y + 20, text=name, anchor="w",
-                      fill=TEXT_MAIN, font=(FONT, 10, "bold"))
+                      fill=TEXT_MAIN, font=self._font(FS_LG, bold=True))
 
         bx1, bx2 = x1 + 14, x2 - 14
         by1, by2 = y + 32, y + 38
@@ -2023,16 +2818,17 @@ class TimerApp:
 
         if st is None:
             c.create_text(x2 - 14, y + 20, text="待设置", anchor="e",
-                          fill=RED, font=(FONT, 9))
+                          fill=RED, font=self._font(FS_MD))
             round_rect(c, bx1, by1, bx2, by2, 3, fill=TRACK_BG, outline="")
             c.create_text(bx1, y + 53, text="点击卡片设置周期 / 到期时间",
-                          anchor="w", fill=TEXT_DIM, font=(FONT, 8))
+                          anchor="w", fill=TEXT_DIM, font=self._font(FS_SM))
             return
 
         ratio, rem = st["ratio"], st["remaining"]
         col = status_color(ratio, rem)
+        tcol = status_text_color(ratio, rem)
         c.create_text(x2 - 14, y + 20, text=fmt_remaining(rem), anchor="e",
-                      fill=col, font=(FONT_MONO, 11, "bold"))
+                      fill=tcol, font=self._font(FS_MD, bold=True, mono=True))
 
         round_rect(c, bx1, by1, bx2, by2, 3, fill=TRACK_BG, outline="")
         w = (bx2 - bx1) * ratio
@@ -2040,9 +2836,9 @@ class TimerApp:
             round_rect(c, bx1, by1, bx1 + max(w, 8), by2, 3, fill=col, outline="")
 
         c.create_text(bx1, y + 53, text=st["label"], anchor="w",
-                      fill=TEXT_SUB, font=(FONT, 8))
+                      fill=TEXT_SUB, font=self._font(FS_SM))
         c.create_text(bx2, y + 53, text="剩余 %d%%" % round(ratio * 100),
-                      anchor="e", fill=TEXT_DIM, font=(FONT, 8))
+                      anchor="e", fill=TEXT_DIM, font=self._font(FS_SM))
 
     def _tick(self):
         self._drain_activity_queue()
@@ -2082,16 +2878,16 @@ class TimerApp:
         """返回 (ok, ratio, 右上倒计时/文字, 左下重置文字, 右下剩余量, 颜色)；ok=None 表示读取中。"""
         src = item.get("source") or "bigmodel"
         if self.live_errors.get(src):
-            return (False, None, "获取失败", "", "", RED)
+            return (False, None, "获取失败", "", "", RED_TEXT)
         entry = (self.live_data.get(src) or {}).get(item.get("match"))
         if not entry:
             return (None, None, "读取中", "", "", TEXT_DIM)
         ratio = entry.get("ratio")
         if not isinstance(ratio, (int, float)):
-            return (False, None, "获取失败", "", "", RED)
+            return (False, None, "获取失败", "", "", RED_TEXT)
         ratio = max(0.0, min(1.0, float(ratio)))
         detail = entry.get("detail") or ("剩余 %d%%" % round(ratio * 100))
-        col = status_color(ratio)
+        col = status_text_color(ratio)
         nxt = parse_reset(entry.get("next_reset"))
         if nxt is not None:
             sec = (nxt - now).total_seconds()
@@ -2103,20 +2899,20 @@ class TimerApp:
         ok, ratio, right, extra, detail, col = self._live_parts(item, now)
         stale = bool(ok) and bool(self.live_stale.get(item.get("source") or "bigmodel"))
         c.create_text(x2 - 14, y + 20, text=right, anchor="e",
-                      fill=col, font=(FONT_MONO, 11, "bold"))
+                      fill=col, font=self._font(FS_MD, bold=True, mono=True))
         round_rect(c, bx1, by1, bx2, by2, 3, fill=TRACK_BG, outline="")
         if ok and ratio and ratio > 0:
             w = (bx2 - bx1) * ratio
             round_rect(c, bx1, by1, bx1 + max(w, 8), by2, 3, fill=col, outline="")
         if extra:
             c.create_text(bx1, y + 53, text=extra, anchor="w",
-                          fill=TEXT_SUB, font=(FONT, 8))
+                          fill=TEXT_SUB, font=self._font(FS_SM))
         bottom = detail
         if stale:
             bottom = (bottom + " · 待更新") if bottom else "待更新"
         if bottom:
             c.create_text(bx2, y + 53, text=bottom, anchor="e",
-                          fill=(YELLOW if stale else TEXT_DIM), font=(FONT, 8))
+                          fill=(YELLOW if stale else TEXT_DIM), font=self._font(FS_SM))
 
     def _has_live_items(self):
         return any(it.get("type") == "live" for it in self.items)
@@ -2188,28 +2984,51 @@ class TimerApp:
                 return idx
         return None
 
+    @staticmethod
+    def _zone_cursor(zone):
+        """缩放方向 → 鼠标指针样式。"""
+        if zone in ("n", "s"):
+            return "size_ns"
+        if zone in ("e", "w"):
+            return "size_we"
+        if zone in ("nw", "se"):
+            return "size_nw_se"
+        if zone in ("ne", "sw"):
+            return "size_ne_sw"
+        return ""
+
     def _start_resize(self, zone, e):
-        """开始拖拽调宽（左边缘 / 右边缘 / 右下角热区，或标题栏边缘 grip）。"""
+        """开始八方向缩放：n / s / e / w / nw / ne / sw / se。"""
         self._resizing = zone
+        start_h = HEADER_H if self.collapsed else self.win_h
         self._resize_start_w = self.win_w
+        self._resize_start_h = start_h
         self._resize_start_x = e.x_root
-        self._resize_start_geo = (self.root.winfo_x(), self.root.winfo_y())
+        self._resize_start_y = e.y_root
+        self._resize_start_geo = (self.root.winfo_x(), self.root.winfo_y(),
+                                  self.win_w, start_h)
         self._press_xy = None
         self._moved = False
 
     def _resize_zone(self, x, y):
-        """判断画布内 (x, y) 是否在边缘拖拽热区：left / right / corner / None。"""
+        """判断画布内 (x, y) 是否在缩放热区（左右边缘、下边缘、左下/右下角）。"""
         cur_w = self.win_w
         try:
             h = self.canvas.winfo_height() or 1
         except tk.TclError:
             h = 1
-        if x >= cur_w - 12 and y >= h - 12:
-            return "corner"
-        if x <= RESIZE_EDGE:
-            return "left"
-        if x >= cur_w - RESIZE_EDGE:
-            return "right"
+        c, e = RESIZE_CORNER, RESIZE_EDGE
+        if y >= h - c:
+            if x <= c:
+                return "sw"
+            if x >= cur_w - c:
+                return "se"
+        if y >= h - e:
+            return "s"
+        if x <= e:
+            return "w"
+        if x >= cur_w - e:
+            return "e"
         return None
 
     def _set_canvas_cursor(self, cursor):
@@ -2221,20 +3040,49 @@ class TimerApp:
         except tk.TclError:
             pass
 
-    def _apply_resize(self, new_w, x=None, y=None):
-        """应用新宽度（限制 360~720px），高度由 redraw/_fit_height 自动贴合内容。"""
-        new_w = max(WIN_MIN_W, min(WIN_MAX_W, int(new_w)))
-        try:
-            cur_h = self.root.winfo_height() or (HEADER_H if self.collapsed else 400)
-            wx = self.root.winfo_x() if x is None else x
-            wy = self.root.winfo_y() if y is None else y
-        except tk.TclError:
+    def _schedule_resize_redraw(self):
+        """缩放拖动期间防抖重绘（约 35ms 合并一次），避免圆环与文字高频重排闪烁。"""
+        if self._resize_redraw_job is not None:
             return
-        wx, wy = self._clamp_to_screen(wx, wy, new_w, cur_h)
-        self.win_w = new_w
-        self.root.geometry("%dx%d+%d+%d" % (new_w, cur_h, wx, wy))
+        try:
+            self._resize_redraw_job = self.root.after(35, self._run_resize_redraw)
+        except tk.TclError:
+            self._resize_redraw_job = None
+
+    def _run_resize_redraw(self):
+        self._resize_redraw_job = None
         if not self.collapsed:
             self.redraw()
+
+    def _cancel_resize_redraw(self):
+        if self._resize_redraw_job is not None:
+            try:
+                self.root.after_cancel(self._resize_redraw_job)
+            except Exception:
+                pass
+            self._resize_redraw_job = None
+
+    def _apply_resize(self, new_w, x=None, y=None, new_h=None):
+        """应用新宽高（限制范围；折叠态只保持标题栏高度），并安排防抖重绘。"""
+        new_w = max(WIN_MIN_W, min(WIN_MAX_W, int(round(new_w))))
+        if self.collapsed:
+            actual_h = HEADER_H
+        else:
+            if new_h is None:
+                new_h = self.win_h
+            new_h = max(WIN_MIN_H, min(WIN_MAX_H, int(round(new_h))))
+            self.win_h = new_h
+            actual_h = new_h
+        try:
+            wx = self.root.winfo_x() if x is None else int(round(x))
+            wy = self.root.winfo_y() if y is None else int(round(y))
+        except tk.TclError:
+            return
+        wx, wy = self._clamp_to_screen(wx, wy, new_w, actual_h)
+        self.win_w = new_w
+        self.root.geometry("%dx%d+%d+%d" % (new_w, actual_h, wx, wy))
+        if not self.collapsed:
+            self._schedule_resize_redraw()
 
     def _on_press(self, e):
         if e.widget is self.canvas:
@@ -2248,16 +3096,32 @@ class TimerApp:
 
     def _on_drag(self, e):
         if self._resizing:
+            zone = self._resizing
             dx = e.x_root - self._resize_start_x
-            start_x, start_y = self._resize_start_geo
-            start_w = self._resize_start_w
-            if self._resizing == "left":
-                new_w = max(WIN_MIN_W, min(WIN_MAX_W, int(start_w - dx)))
-                x = start_x + (start_w - new_w)   # 左边缘拖动：右边界保持不动
-                self._apply_resize(new_w, x=x, y=start_y)
-            else:
-                new_w = max(WIN_MIN_W, min(WIN_MAX_W, int(start_w + dx)))
-                self._apply_resize(new_w, x=start_x, y=start_y)
+            dy = e.y_root - self._resize_start_y
+            start_x, start_y, start_w, start_h = self._resize_start_geo
+            new_w = start_w
+            new_h = start_h
+            x, y = start_x, start_y
+            if "w" in zone:
+                new_w = start_w - dx
+            elif "e" in zone:
+                new_w = start_w + dx
+            new_w = max(WIN_MIN_W, min(WIN_MAX_W, int(round(new_w))))
+            if "w" in zone:
+                x = start_x + (start_w - new_w)   # 拖左边缘保持右边界不动
+            if self.collapsed:
+                # 折叠态只保留标题栏高度：只接受左右宽度变化（角部也只调宽度）
+                self._apply_resize(new_w, x=x, y=start_y, new_h=HEADER_H)
+                return
+            if "n" in zone:
+                new_h = start_h - dy
+            elif "s" in zone:
+                new_h = start_h + dy
+            new_h = max(WIN_MIN_H, min(WIN_MAX_H, int(round(new_h))))
+            if "n" in zone:
+                y = start_y + (start_h - new_h)   # 拖上边缘保持下边界不动
+            self._apply_resize(new_w, x=x, y=y, new_h=new_h)
             return
         if not self._press_xy:
             return
@@ -2275,13 +3139,14 @@ class TimerApp:
 
     def _on_release(self, e):
         if self._resizing:
+            self._cancel_resize_redraw()
             self._resizing = None
             self._press_xy = None
             self._moved = False
-            self.save_window()          # 持久化 window.width
+            self.save_window()          # 持久化 window.width / height / x / y
             self.redraw()
             if e.widget is self.canvas:
-                self._set_canvas_cursor("size_we" if self._resize_zone(e.x, e.y) else "")
+                self._set_canvas_cursor(self._zone_cursor(self._resize_zone(e.x, e.y)))
             return
         if self._press_xy and not self._moved:
             idx = self._hit_test(self.canvas.canvasx(e.x), self.canvas.canvasy(e.y))
@@ -2296,10 +3161,40 @@ class TimerApp:
             self.save_window()
         self._press_xy = None
 
+    def _on_double_click(self, e):
+        """双击底部边缘（不含左右下角）：一键恢复默认推荐高度。"""
+        if self.collapsed:
+            return
+        try:
+            h = self.canvas.winfo_height() or 0
+        except tk.TclError:
+            return
+        zone = self._resize_zone(e.x, e.y)
+        if zone == "s" and e.y >= h - max(RESIZE_EDGE, 8):
+            self.reset_default_height()
+
+    def reset_default_height(self):
+        """恢复默认推荐高度（保持当前宽度、左边位置与顶部位置）。"""
+        if self.collapsed:
+            return
+        self._resizing = None
+        self._press_xy = None
+        self._moved = False
+        self._cancel_resize_redraw()
+        self.win_h = WIN_DEFAULT_H
+        try:
+            x, y = self.root.winfo_x(), self.root.winfo_y()
+            x, y = self._clamp_to_screen(x, y, self.win_w, self.win_h)
+            self.root.geometry("%dx%d+%d+%d" % (self.win_w, self.win_h, x, y))
+        except tk.TclError:
+            return
+        self.save_window()
+        self.redraw()
+
     def _on_motion(self, e):
         zone = self._resize_zone(e.x, e.y)
         if zone:
-            self._set_canvas_cursor("size_we")
+            self._set_canvas_cursor(self._zone_cursor(zone))
             if (self.hover_index is not None or self._badge_hover or self._dsh_hover
                     or self._cursor is not None):
                 self.hover_index = None
@@ -2359,13 +3254,21 @@ class TimerApp:
     # ---- 窗口控制 ----
     def toggle_fold(self):
         self.collapsed = not self.collapsed
-        if self.collapsed:
-            self.canvas.pack_forget()
-            self.root.geometry("%dx%d" % (self.win_w, HEADER_H))
-        else:
-            self.canvas.pack(fill="both", expand=True)
-            self.root.geometry("%dx%d" % (self.win_w, HEADER_H + BODY_H))
-            self.redraw()
+        try:
+            x, y = self.root.winfo_x(), self.root.winfo_y()
+            if self.collapsed:
+                self._cancel_resize_redraw()
+                self.canvas.pack_forget()
+                h = HEADER_H
+            else:
+                self.canvas.pack(fill="both", expand=True)
+                h = self.win_h
+            x, y = self._clamp_to_screen(x, y, self.win_w, h)
+            self.root.geometry("%dx%d+%d+%d" % (self.win_w, h, x, y))
+            if not self.collapsed:
+                self.redraw()
+        except tk.TclError:
+            pass
         self.save_window()
 
     def _toggle_topmost(self):
@@ -2385,6 +3288,7 @@ class TimerApp:
             win["x"] = self.root.winfo_x()
             win["y"] = self.root.winfo_y()
             win["width"] = int(self.win_w)
+            win["height"] = int(self.win_h)
             win["collapsed"] = self.collapsed
         except tk.TclError:
             return
@@ -2400,21 +3304,27 @@ class TimerApp:
             messagebox.showerror("保存失败", "无法写入数据文件：\n%s" % exc,
                                  parent=self.root)
 
-    def open_editor(self, index=None, add_new=False):
-        EditDialog(self.root, self, preselect=index, add_new=add_new)
+    def open_editor(self, index=None, add_new=False, tab="entries"):
+        EditDialog(self.root, self, preselect=index, add_new=add_new, tab=tab)
 
 
 # ---------------- 编辑窗口 ----------------
 class EditDialog(tk.Toplevel):
-    def __init__(self, master, app, preselect=None, add_new=False):
+    def __init__(self, master, app, preselect=None, add_new=False, tab="entries"):
         super().__init__(master)
         self.app = app
         self.working = copy.deepcopy(app.items)
         self.current = -1
         self._loading = False
         self._color = "#58a6ff"
+        self.start_tab = tab if tab in ("entries", "activity") else "entries"
+        self._active_tab = None
+        self._activity_vars = {}
+        self._activity_status_labels = {}
+        self._activity_status_dots = {}
+        self._status_after_id = None
 
-        self.title("编辑条目")
+        self.title("仪表盘设置")
         self.configure(bg=BG)
         self.withdraw()
 
@@ -2451,6 +3361,10 @@ class EditDialog(tk.Toplevel):
         self.grab_set()
         self.protocol("WM_DELETE_WINDOW", self.destroy)
 
+    def destroy(self):
+        self._stop_activity_status_poll()
+        super().destroy()
+
     # ---- 界面 ----
     def _build_ui(self):
         # 底部按钮先占位，避免被左右分栏挤掉
@@ -2458,25 +3372,41 @@ class EditDialog(tk.Toplevel):
         bottom.pack(side="bottom", fill="x", padx=14, pady=(0, 14))
         tk.Button(bottom, text="保存", command=self._save, bg=ACCENT, fg="#ffffff",
                   activebackground="#3b7ae0", activeforeground="#ffffff",
-                  bd=0, relief="flat", font=(FONT, 10, "bold"), padx=22, pady=6,
+                  bd=0, relief="flat", font=ui_font(FS_MD, bold=True), padx=22, pady=6,
                   cursor="hand2").pack(side="right")
         tk.Button(bottom, text="取消", command=self.destroy, bg=INPUT_BG, fg=TEXT_MAIN,
                   activebackground=CARD_BG, activeforeground=TEXT_MAIN,
-                  bd=0, relief="flat", font=(FONT, 10), padx=18, pady=6,
+                  bd=0, relief="flat", font=ui_font(FS_MD), padx=18, pady=6,
                   cursor="hand2").pack(side="right", padx=(0, 8))
 
-        left = tk.Frame(self, bg=BG)
-        left.pack(side="left", fill="y", padx=(14, 6), pady=14)
-        right = tk.Frame(self, bg=BG)
-        right.pack(side="left", fill="both", expand=True, padx=(6, 14), pady=14)
+        tabbar = tk.Frame(self, bg=BG)
+        tabbar.pack(side="top", fill="x", padx=14, pady=(10, 0))
+        self._tab_buttons = {}
+        for key, text in (("entries", "条目设置"), ("activity", "状态栏设置")):
+            btn = tk.Label(tabbar, text=text, bg=BG, fg=TEXT_SUB,
+                           font=ui_font(FS_MD, bold=True), padx=10, pady=5,
+                           cursor="hand2")
+            btn.pack(side="left", padx=(0, 6))
+            btn.bind("<Button-1>", lambda e, k=key: self._show_tab(k))
+            self._tab_buttons[key] = btn
+
+        self.content = tk.Frame(self, bg=BG)
+        self.content.pack(fill="both", expand=True)
+        self.entries_tab = tk.Frame(self.content, bg=BG)
+        self.activity_tab = tk.Frame(self.content, bg=BG)
+
+        left = tk.Frame(self.entries_tab, bg=BG)
+        left.pack(side="left", fill="y", padx=(14, 6), pady=10)
+        right = tk.Frame(self.entries_tab, bg=BG)
+        right.pack(side="left", fill="both", expand=True, padx=(6, 14), pady=10)
 
         tk.Label(left, text="条目列表", bg=BG, fg=TEXT_SUB,
-                 font=(FONT, 9)).pack(anchor="w")
+                 font=ui_font(FS_MD)).pack(anchor="w")
         self.listbox = tk.Listbox(
             left, width=22, bg=INPUT_BG, fg=TEXT_MAIN, bd=0,
             highlightthickness=1, highlightbackground=BORDER,
             selectbackground=ACCENT, selectforeground="#ffffff",
-            activestyle="none", font=(FONT, 9), exportselection=False)
+            activestyle="none", font=ui_font(FS_MD), exportselection=False)
         self.listbox.pack(fill="both", expand=True, pady=(6, 8))
         self.listbox.bind("<<ListboxSelect>>", self._on_select)
 
@@ -2486,14 +3416,14 @@ class EditDialog(tk.Toplevel):
                          ("上移", lambda: self._move(-1)), ("下移", lambda: self._move(1))):
             tk.Button(bar, text=txt, command=cmd, bg=INPUT_BG, fg=TEXT_MAIN,
                       activebackground=CARD_BG, activeforeground=TEXT_MAIN,
-                      bd=0, relief="flat", font=(FONT, 9), padx=8, pady=4,
+                      bd=0, relief="flat", font=ui_font(FS_MD), padx=8, pady=4,
                       cursor="hand2").pack(side="left", padx=(0, 4))
 
         # ---- 右侧表单 ----
         right.grid_columnconfigure(1, weight=1)
 
         def lab(text, r):
-            tk.Label(right, text=text, bg=BG, fg=TEXT_SUB, font=(FONT, 9)
+            tk.Label(right, text=text, bg=BG, fg=TEXT_SUB, font=ui_font(FS_MD)
                      ).grid(row=r, column=0, sticky="nw", pady=8, padx=(0, 10))
 
         lab("名称", 0)
@@ -2507,7 +3437,7 @@ class EditDialog(tk.Toplevel):
         self.var_group = tk.StringVar()
         self._entry(group_row, self.var_group, width=16).pack(side="left")
         tk.Label(group_row, text="同编组的条目会合并成一张大卡片，留空则独立显示",
-                 bg=BG, fg=TEXT_DIM, font=(FONT, 8)
+                 bg=BG, fg=TEXT_DIM, font=ui_font(FS_SM)
                  ).pack(side="left", padx=(10, 0))
 
         lab("类型", 2)
@@ -2519,7 +3449,7 @@ class EditDialog(tk.Toplevel):
             tk.Radiobutton(type_frame, text=txt, variable=self.var_type, value=val,
                            command=self._on_type_change, bg=BG, fg=TEXT_MAIN,
                            selectcolor=INPUT_BG, activebackground=BG,
-                           activeforeground=TEXT_MAIN, font=(FONT, 9),
+                           activeforeground=TEXT_MAIN, font=ui_font(FS_MD),
                            bd=0, highlightthickness=0).pack(side="left", padx=(0, 16))
 
         # 周期型
@@ -2527,7 +3457,7 @@ class EditDialog(tk.Toplevel):
         self.cycle_frame.grid_columnconfigure(1, weight=1)
 
         tk.Label(self.cycle_frame, text="周期长度", bg=BG, fg=TEXT_SUB,
-                 font=(FONT, 9)).grid(row=0, column=0, sticky="w", pady=8, padx=(0, 10))
+                 font=ui_font(FS_MD)).grid(row=0, column=0, sticky="w", pady=8, padx=(0, 10))
         row = tk.Frame(self.cycle_frame, bg=BG)
         row.grid(row=0, column=1, sticky="w", pady=8)
         self.var_cycle_value = tk.StringVar(value="1")
@@ -2536,15 +3466,15 @@ class EditDialog(tk.Toplevel):
         unit = tk.OptionMenu(row, self.var_cycle_unit, *UNITS)
         unit.configure(bg=INPUT_BG, fg=TEXT_MAIN, activebackground=CARD_BG,
                        activeforeground=TEXT_MAIN, bd=0, relief="flat",
-                       highlightthickness=0, font=(FONT, 9), width=4,
+                       highlightthickness=0, font=ui_font(FS_MD), width=4,
                        indicatoron=False, padx=6, pady=2)
         unit["menu"].configure(bg=CARD_BG, fg=TEXT_MAIN,
                                activebackground=ACCENT, activeforeground="#ffffff",
-                               font=(FONT, 9))
+                               font=ui_font(FS_MD))
         unit.pack(side="left", padx=(6, 0))
 
         tk.Label(self.cycle_frame, text="重置时间", bg=BG, fg=TEXT_SUB,
-                 font=(FONT, 9)).grid(row=1, column=0, sticky="w", pady=8, padx=(0, 10))
+                 font=ui_font(FS_MD)).grid(row=1, column=0, sticky="w", pady=8, padx=(0, 10))
         row2 = tk.Frame(self.cycle_frame, bg=BG)
         row2.grid(row=1, column=1, sticky="ew", pady=8)
         self.var_anchor = tk.StringVar()
@@ -2552,11 +3482,11 @@ class EditDialog(tk.Toplevel):
         tk.Button(row2, text="填入现在", command=self._fill_anchor,
                   bg=INPUT_BG, fg=TEXT_SUB, activebackground=CARD_BG,
                   activeforeground=TEXT_MAIN, bd=0, relief="flat",
-                  font=(FONT, 8), padx=8, pady=3,
+                  font=ui_font(FS_SM), padx=8, pady=3,
                   cursor="hand2").pack(side="left", padx=(6, 0))
 
         tk.Label(self.cycle_frame, text="填任意一次已知的重置发生时间，之后按周期自动推算。\n格式：YYYY-MM-DD HH:MM",
-                 bg=BG, fg=TEXT_DIM, font=(FONT, 8), justify="left",
+                 bg=BG, fg=TEXT_DIM, font=ui_font(FS_SM), justify="left",
                  wraplength=360
                  ).grid(row=2, column=1, sticky="w")
 
@@ -2565,7 +3495,7 @@ class EditDialog(tk.Toplevel):
         self.deadline_frame.grid_columnconfigure(1, weight=1)
 
         tk.Label(self.deadline_frame, text="开始日期", bg=BG, fg=TEXT_SUB,
-                 font=(FONT, 9)).grid(row=0, column=0, sticky="w", pady=8, padx=(0, 10))
+                 font=ui_font(FS_MD)).grid(row=0, column=0, sticky="w", pady=8, padx=(0, 10))
         row3 = tk.Frame(self.deadline_frame, bg=BG)
         row3.grid(row=0, column=1, sticky="ew", pady=8)
         self.var_start = tk.StringVar()
@@ -2573,16 +3503,16 @@ class EditDialog(tk.Toplevel):
         tk.Button(row3, text="今天", command=self._fill_start,
                   bg=INPUT_BG, fg=TEXT_SUB, activebackground=CARD_BG,
                   activeforeground=TEXT_MAIN, bd=0, relief="flat",
-                  font=(FONT, 8), padx=8, pady=3,
+                  font=ui_font(FS_SM), padx=8, pady=3,
                   cursor="hand2").pack(side="left", padx=(6, 0))
 
         tk.Label(self.deadline_frame, text="到期日期", bg=BG, fg=TEXT_SUB,
-                 font=(FONT, 9)).grid(row=1, column=0, sticky="w", pady=8, padx=(0, 10))
+                 font=ui_font(FS_MD)).grid(row=1, column=0, sticky="w", pady=8, padx=(0, 10))
         self.var_due = tk.StringVar()
         self._entry(self.deadline_frame, self.var_due).grid(row=1, column=1,
                                                             sticky="ew", pady=8)
         tk.Label(self.deadline_frame, text="进度条按「开始 → 到期」的剩余比例显示；\n开始日期留空时默认按到期前 30 天计算。",
-                 bg=BG, fg=TEXT_DIM, font=(FONT, 8), justify="left",
+                 bg=BG, fg=TEXT_DIM, font=ui_font(FS_SM), justify="left",
                  wraplength=360
                  ).grid(row=2, column=1, sticky="w")
 
@@ -2591,7 +3521,7 @@ class EditDialog(tk.Toplevel):
         self.live_frame.grid_columnconfigure(1, weight=1)
 
         tk.Label(self.live_frame, text="数据来源", bg=BG, fg=TEXT_SUB,
-                 font=(FONT, 9)).grid(row=0, column=0, sticky="w", pady=8, padx=(0, 10))
+                 font=ui_font(FS_MD)).grid(row=0, column=0, sticky="w", pady=8, padx=(0, 10))
         self.var_source_label = tk.StringVar(value=LIVE_SOURCES["codex"]["label"])
         self.source_menu = self._optmenu(
             self.live_frame, self.var_source_label,
@@ -2600,13 +3530,13 @@ class EditDialog(tk.Toplevel):
         self.source_menu.grid(row=0, column=1, sticky="w", pady=8)
 
         tk.Label(self.live_frame, text="额度项", bg=BG, fg=TEXT_SUB,
-                 font=(FONT, 9)).grid(row=1, column=0, sticky="w", pady=8, padx=(0, 10))
+                 font=ui_font(FS_MD)).grid(row=1, column=0, sticky="w", pady=8, padx=(0, 10))
         self.var_match_label = tk.StringVar()
         self.match_menu = self._optmenu(self.live_frame, self.var_match_label, [])
         self.match_menu.grid(row=1, column=1, sticky="w", pady=8)
 
         tk.Label(self.live_frame, text="自动读取真实额度，每 5 分钟刷新；凭证失效或接口异常时显示「获取失败」。",
-                 bg=BG, fg=TEXT_DIM, font=(FONT, 8), justify="left",
+                 bg=BG, fg=TEXT_DIM, font=ui_font(FS_SM), justify="left",
                  wraplength=380
                  ).grid(row=2, column=1, sticky="w")
 
@@ -2621,29 +3551,183 @@ class EditDialog(tk.Toplevel):
         tk.Button(color_row, text="选择颜色", command=self._pick_color,
                   bg=INPUT_BG, fg=TEXT_MAIN, activebackground=CARD_BG,
                   activeforeground=TEXT_MAIN, bd=0, relief="flat",
-                  font=(FONT, 8), padx=8, pady=3,
+                  font=ui_font(FS_SM), padx=8, pady=3,
                   cursor="hand2").pack(side="left", padx=(8, 0))
 
         # 底部按钮已在上方创建
         self._on_type_change()
+        self._build_activity_tab()
+        self._show_tab(self.start_tab)
+
+    # ---- 设置页签：条目设置 / 状态栏设置 ----
+    def _show_tab(self, key):
+        if key not in ("entries", "activity"):
+            key = "entries"
+        self._active_tab = key
+        self.entries_tab.pack_forget()
+        self.activity_tab.pack_forget()
+        if key == "entries":
+            self.entries_tab.pack(fill="both", expand=True)
+            self._stop_activity_status_poll()
+        else:
+            self.activity_tab.pack(fill="both", expand=True)
+            self._start_activity_status_poll()
+        for k, btn in self._tab_buttons.items():
+            active = k == key
+            try:
+                btn.configure(bg=CARD_BG if active else BG,
+                              fg=TEXT_MAIN if active else TEXT_SUB)
+            except tk.TclError:
+                pass
+
+    def _build_activity_tab(self):
+        parent = self.activity_tab
+        tk.Label(parent,
+                 text="状态栏配置：进程名与窗口标题关键词均用逗号分隔、忽略大小写；留空表示停用对应检测方式。\n"
+                      "提示：任务管理器「详细信息」可查看真实进程名；窗口标题关键词按包含匹配，适合 Electron / 浏览器 PWA 客户端。",
+                 bg=BG, fg=TEXT_DIM, font=ui_font(FS_SM), justify="left",
+                 wraplength=676).pack(anchor="w", padx=14, pady=(10, 6))
+        grid = tk.Frame(parent, bg=BG)
+        grid.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+        headers = ("工具", "当前探测状态",
+                   "进程名（如 TRAE.exe）", "窗口标题关键词（如 trae, gemini）")
+        for col, text in enumerate(headers):
+            tk.Label(grid, text=text, bg=BG, fg=TEXT_SUB, font=ui_font(FS_SM),
+                     anchor="w").grid(row=0, column=col, sticky="w",
+                                      padx=(0, 8), pady=(0, 4))
+        grid.grid_columnconfigure(0, minsize=82)
+        grid.grid_columnconfigure(1, minsize=176)
+        grid.grid_columnconfigure(2, weight=1, minsize=150)
+        grid.grid_columnconfigure(3, weight=1, minsize=150)
+        if hasattr(self.app, "activity_rules"):
+            rules = self.app.activity_rules()
+        else:
+            rules = resolve_activity_rules(
+                (getattr(self.app, "data", None) or {}).get("activity_rules"))
+        for idx, name in enumerate(ACTIVITY_NAMES):
+            row = idx + 1
+            tk.Label(grid, text=name, bg=BG, fg=TEXT_MAIN, font=ui_font(FS_MD, bold=True),
+                     anchor="w").grid(row=row, column=0, sticky="w",
+                                      padx=(0, 8), pady=6)
+            status_cell = tk.Frame(grid, bg=BG)
+            status_cell.grid(row=row, column=1, sticky="w", padx=(0, 8), pady=6)
+            dot = tk.Label(status_cell, text="●", bg=BG, fg="#566070",
+                           font=ui_font(FS_SM))
+            dot.pack(side="left")
+            status = tk.Label(status_cell, text="检测中…", bg=BG, fg=TEXT_DIM,
+                              font=ui_font(FS_SM), anchor="w")
+            status.pack(side="left", padx=(4, 0))
+            self._activity_status_dots[name] = dot
+            self._activity_status_labels[name] = status
+            cfg = rules.get(name, {})
+            pv = tk.StringVar(value=cfg.get("process_names", ""))
+            wv = tk.StringVar(value=cfg.get("window_keywords", ""))
+            self._activity_vars[name] = {"process_names": pv,
+                                         "window_keywords": wv}
+            self._entry(grid, pv, width=18).grid(row=row, column=2, sticky="ew",
+                                                 padx=(0, 8), pady=6)
+            self._entry(grid, wv, width=18).grid(row=row, column=3, sticky="ew",
+                                                 pady=6)
+
+    def _start_activity_status_poll(self):
+        self._stop_activity_status_poll()
+        self._refresh_activity_status()
+        try:
+            self._status_after_id = self.after(1000, self._poll_activity_status)
+        except tk.TclError:
+            self._status_after_id = None
+
+    def _poll_activity_status(self):
+        self._status_after_id = None
+        if self._active_tab != "activity":
+            return
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._refresh_activity_status()
+        try:
+            self._status_after_id = self.after(1000, self._poll_activity_status)
+        except tk.TclError:
+            self._status_after_id = None
+
+    def _stop_activity_status_poll(self):
+        if self._status_after_id:
+            try:
+                self.after_cancel(self._status_after_id)
+            except Exception:
+                pass
+            self._status_after_id = None
+
+    def _refresh_activity_status(self):
+        details = getattr(self.app, "_activity_detail", {}) or {}
+        states = getattr(self.app, "_activity", {}) or {}
+        for name in ACTIVITY_NAMES:
+            rec = details.get(name) or {}
+            state = rec.get("state")
+            if state not in ACTIVITY_STATES:
+                cached = states.get(name)
+                if cached in ACTIVITY_STATES:
+                    state = cached
+                elif rec.get("active") or cached is True:
+                    state = "working"
+                else:
+                    state = "offline"
+            if state == "working":
+                dot_col, state_txt, text_col = "#4ade80", "工作中", "#e2e8f0"
+                extra = ""
+            elif state == "idle":
+                dot_col, state_txt, text_col = "#94a3b8", "已打开待命", "#cbd5e1"
+                extra = rec.get("detail") or "命中进程 / 窗口"
+            else:
+                dot_col, state_txt, text_col = "#566070", "未打开", TEXT_DIM
+                extra = ""
+            if extra:
+                if len(extra) > 22:
+                    extra = extra[:21] + "…"
+                text = "%s · %s" % (state_txt, extra)
+            else:
+                text = state_txt
+            dot = self._activity_status_dots.get(name)
+            lbl = self._activity_status_labels.get(name)
+            try:
+                if dot and dot.winfo_exists():
+                    dot.configure(fg=dot_col)
+                if lbl and lbl.winfo_exists():
+                    lbl.configure(text=text, fg=text_col)
+            except tk.TclError:
+                pass
+
+    def _collect_activity_rules(self):
+        rules = {}
+        for name in ACTIVITY_NAMES:
+            vars_ = self._activity_vars.get(name) or {}
+            pv = vars_.get("process_names")
+            wv = vars_.get("window_keywords")
+            rules[name] = {
+                "process_names": pv.get().strip() if pv is not None else "",
+                "window_keywords": wv.get().strip() if wv is not None else "",
+            }
+        return rules
 
     def _optmenu(self, parent, var, values, command=None):
         opts = list(values) or ["—"]
         m = tk.OptionMenu(parent, var, *opts, command=command)
         m.configure(bg=INPUT_BG, fg=TEXT_MAIN, activebackground=CARD_BG,
                     activeforeground=TEXT_MAIN, bd=0, relief="flat",
-                    highlightthickness=0, font=(FONT, 9),
+                    highlightthickness=0, font=ui_font(FS_MD),
                     indicatoron=False, padx=8, pady=2)
         m["menu"].configure(bg=CARD_BG, fg=TEXT_MAIN,
                             activebackground=ACCENT,
-                            activeforeground="#ffffff", font=(FONT, 9))
+                            activeforeground="#ffffff", font=ui_font(FS_MD))
         return m
 
     def _entry(self, parent, var, width=18):
         e = tk.Entry(parent, textvariable=var, bg=INPUT_BG, fg=TEXT_MAIN,
                      insertbackground=TEXT_MAIN, bd=0, relief="flat",
                      highlightthickness=1, highlightbackground=BORDER,
-                     highlightcolor=ACCENT, font=(FONT, 9), width=width)
+                     highlightcolor=ACCENT, font=ui_font(FS_MD), width=width)
         return e
 
     # ---- 表单 ----
@@ -2846,8 +3930,13 @@ class EditDialog(tk.Toplevel):
             messagebox.showwarning("无法保存", "\n".join(errors[:6]), parent=self)
             return
         self.app.items = [clean_item(it) for it in self.working]
+        if hasattr(self.app, "data"):
+            self.app.data["activity_rules"] = self._collect_activity_rules()
         self.app.hover_index = None
         self.app.save_data()
+        if hasattr(self.app, "_request_activity_probe"):
+            self.app._activity_ts = 0.0
+            self.app._request_activity_probe()
         self.app.redraw()
         self.app._refresh_live_now()
         self.destroy()
