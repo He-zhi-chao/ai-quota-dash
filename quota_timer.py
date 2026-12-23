@@ -136,6 +136,27 @@ DOCK_DISPLAY_MODES = (DOCK_MODE_ISLAND, DOCK_MODE_PROBE)
 MAGNET_BAND_THICK = 7        # 磁吸提示光带总厚度（核心 3px + 两侧柔和过渡）
 MAGNET_BAND_COLORS = ("#123a30", "#27a383", "#49f5c6", "#49f5c6", "#49f5c6",
                       "#27a383", "#123a30")  # 由外到内的亮青绿柔光渐变
+
+# ---------------- 界面材质：经典哑光 / 液态玻璃（Liquid Glass） ----------------
+MATERIAL_MATTE = "matte"      # 经典哑光（原视觉，一键无损还原）
+MATERIAL_LIQUID = "liquid"    # 液态玻璃（Win32 DWM Acrylic 实时虚化 + Pillow 光学层）
+MATERIAL_MODES = (MATERIAL_MATTE, MATERIAL_LIQUID)
+MATERIAL_DEFAULT = MATERIAL_LIQUID   # 默认启用液态玻璃，便于直接体验
+GLASS_APPEARANCE_VERSION = 2  # 外观参数版本：v2 起旧默认 82% 一次性迁移为新默认 93%
+GLASS_OPACITY_MIN = 75        # 玻璃通透度下限（%）
+GLASS_OPACITY_MAX = 98        # 玻璃通透度上限（%）
+GLASS_OPACITY_DEFAULT = 93    # 默认约 93% 不透明（92%~95%），确保前景高亮锐利
+GLASS_TINT_RGB = (0x08, 0x0B, 0x10)  # #080b10 极深纯黑蓝 Acrylic tint
+GLASS_PANEL_RADIUS = 8        # 主面板外缘圆角（配合 Win11 DWM ROUND 裁切）
+GLASS_SHEEN_MAX_ALPHA = 0.0   # 去雾：彻底移除顶部大面积灰白曲面遮罩（≤1.5% 或直接为 0）
+GLASS_DRAG_ALPHA = 0.92       # 拖拽 / 缩放 / 动画期间临时关闭 Acrylic 时的平滑半透明
+GLASS_CARD_HIGHLIGHT_ALPHA = 0.14  # 黑曜石悬浮卡片顶部 1px 极克制冷白反光线
+GLASS_CARD_BG = "#111620"     # 液态玻璃内部卡片深色底（黑曜石深底，非灰蓝 slate）
+GLASS_CARD_OFFLINE_BG = "#0b0f16"  # offline 静默胶囊 / 卡片：更暗一档，保持低存在感
+GLASS_CARD_HOVER = "#151d2a"  # 内部卡片悬停态（仅略亮于 #111620）
+GLASS_CARD_BORDER = "#1b2532" # 卡片内部边框压暗收细
+GLASS_CARD_BORDER_HOVER = "#283548"
+GLASS_RIM_WIDTH = 1.0         # 外圈切面高光棱线：1px 锐利冷白
 PEEK_TOP_H = 36                      # 顶部横向灵动岛高度
 PEEK_TOP_MIN_W = 560                 # 顶部灵动岛内容自适应宽度下限
 PEEK_TOP_MAX_W = 640                 # 常规条目数下的紧凑参考宽度（订阅增多时宽度继续自适应加宽）
@@ -865,8 +886,144 @@ def _peek_shape_points(w, h, edge, r=PEEK_RADIUS, steps=10):
     return pts
 
 
-def draw_peek_frame_pil(width, height, edge):
-    """预览条面板底板：深色暗黑渐变 + 贴屏侧直角 / 向内侧 12px 圆角 + 1px 细亮边；无 Pillow 返回 None。"""
+def _rounded_rect_points(w, h, r, inset=0.0, steps=8):
+    """顺时针圆角矩形轮廓点（可内缩 inset），用于液态玻璃高光棱边。"""
+    x0, y0, x1, y1 = inset, inset, w - inset, h - inset
+    r = max(0.0, min(float(r), (x1 - x0) / 2.0, (y1 - y0) / 2.0))
+    pts = []
+
+    def arc(cx, cy, a0, a1):
+        for i in range(steps + 1):
+            a = math.radians(a0 + (a1 - a0) * i / float(steps))
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+
+    arc(x1 - r, y0 + r, -90, 0)
+    arc(x1 - r, y1 - r, 0, 90)
+    arc(x0 + r, y1 - r, 90, 180)
+    arc(x0 + r, y0 + r, 180, 270)
+    return pts
+
+
+def _glass_base_colors(glass_opacity):
+    """黑曜石玻璃底板上下渐变色（严格落在 #0a0d13~#0d1118 极深蓝黑区间）：通透度越高越深邃。"""
+    op = max(GLASS_OPACITY_MIN, min(GLASS_OPACITY_MAX, float(glass_opacity)))
+    t = (op - GLASS_OPACITY_MIN) / float(GLASS_OPACITY_MAX - GLASS_OPACITY_MIN)
+    top = lerp_color("#0c1017", "#0a0d13", t)
+    bot = lerp_color("#0a0d13", "#080b10", t)
+    return top, bot
+
+
+def _glass_rim_color_at(x, y, w, h):
+    """1px 锐利切面高光棱边：左上角约 45% 冷白，沿顶边平滑衰减到两侧暗灰；底边压暗收细。"""
+    span = max(3.0, min(14.0, min(w, h) * 0.45))
+    d_top, d_bot = y, h - y
+    d_left, d_right = x, w - x
+    w_top = max(0.0, 1.0 - d_top / span)
+    w_bot = max(0.0, 1.0 - d_bot / span)
+    w_left = max(0.0, 1.0 - d_left / span)
+    w_right = max(0.0, 1.0 - d_right / span)
+    nx = max(0.0, min(1.0, x / max(1.0, w)))
+    ny = max(0.0, min(1.0, y / max(1.0, h)))
+    # 顶边：左上角约 45% 冷白，向右按 1.15 次幂平滑衰减至暗灰（约 6%）
+    a_top = w_top * (0.06 + 0.39 * ((1.0 - nx) ** 1.15))
+    col_top = (242, 248, 255)
+    # 左侧 / 右侧：暗灰细棱，自上而下轻微收暗
+    a_left = w_left * (0.055 + 0.085 * (1.0 - ny))
+    col_left = _hex_rgb("#93a3b3")
+    a_right = w_right * (0.04 + 0.05 * (1.0 - ny))
+    col_right = _hex_rgb("#6d7c8b")
+    # 底边：压暗收细，仅保留极弱轮廓
+    a_bot = w_bot * 0.02
+    col_bot = (58, 70, 84)
+    parts = ((a_top, col_top), (a_left, col_left),
+             (a_right, col_right), (a_bot, col_bot))
+    a = max(p[0] for p in parts)
+    if a <= 1e-6:
+        return col_right + (0,)
+    # 颜色按 alpha 平方加权，保证左上冷白不被相邻侧边暗灰稀释
+    wsum = sum(p[0] * p[0] for p in parts)
+    rgb = tuple(
+        int(round(sum((p[0] * p[0]) * p[1][i] for p in parts) / wsum))
+        for i in range(3))
+    return rgb + (int(round(max(0.02, min(0.45, a)) * 255)),)
+
+
+def _stroke_glass_rim(img, path_pts, w, h, ss, width_px=GLASS_RIM_WIDTH):
+    """沿路径绘制 1px 锐利角度渐变高光棱线（无模糊 Bloom，原地 alpha 合成到 img）。"""
+    rim = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(rim)
+    wpx = max(1, int(round(width_px * ss)))
+    # 细分长直边，让角度渐变色沿顶边 / 侧边连续平滑变化（而非整段单色）
+    dense = []
+    n = len(path_pts)
+    for i in range(n):
+        p0 = path_pts[i]
+        p1 = path_pts[(i + 1) % n]
+        seg = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+        steps = max(1, int(math.ceil(seg / max(1.0, 3.0 * ss))))
+        for k in range(steps):
+            t = k / float(steps)
+            dense.append((p0[0] + (p1[0] - p0[0]) * t,
+                          p0[1] + (p1[1] - p0[1]) * t))
+    m = len(dense)
+    for i in range(m):
+        p0 = dense[i]
+        p1 = dense[(i + 1) % m]
+        mx = (p0[0] + p1[0]) / (2.0 * ss)
+        my = (p0[1] + p1[1]) / (2.0 * ss)
+        col = _glass_rim_color_at(mx, my, w, h)
+        d.line([p0, p1], fill=col, width=wpx)
+    r = wpx / 2.0
+    for p in dense:
+        col = _glass_rim_color_at(p[0] / ss, p[1] / ss, w, h)
+        d.ellipse((p[0] - r, p[1] - r, p[0] + r, p[1] + r), fill=col)
+    img.alpha_composite(rim)
+
+
+def _glass_sheen_layer(size, top_ratio=0.34, max_alpha=GLASS_SHEEN_MAX_ALPHA):
+    """顶部弧面反光层（已去雾）：max_alpha=0 时返回全透明图层，不再铺灰白雾层。"""
+    W, H = size
+    sheen = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    max_a = int(round(max_alpha * 255.0))
+    if max_a <= 0:
+        return sheen
+    sd = ImageDraw.Draw(sheen)
+    sheen_h = max(1, int(round(H * top_ratio)))
+    rgb = (229, 241, 255)
+    for yy in range(sheen_h):
+        t = yy / float(max(1, sheen_h - 1))
+        alpha = int(round(max_a * ((1.0 - t) ** 1.55)))
+        if alpha > 0:
+            sd.line([(0, yy), (W, yy)], fill=rgb + (alpha,))
+    return sheen
+
+
+def draw_glass_backdrop_pil(width, height, radius=GLASS_PANEL_RADIUS,
+                            glass_opacity=GLASS_OPACITY_DEFAULT):
+    """主面板黑曜石玻璃底图：极深蓝黑渐变 + 1px 锐利切面高光棱线（无灰白雾层）。"""
+    if not HAS_PIL:
+        return None
+    w, h = max(16, int(round(width))), max(16, int(round(height)))
+    ss = 3
+    W, H = w * ss, h * ss
+    top_hex, bot_hex = _glass_base_colors(glass_opacity)
+    top_rgb, bot_rgb = _hex_rgb(top_hex), _hex_rgb(bot_hex)
+    base = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    d = ImageDraw.Draw(base)
+    for yy in range(H):
+        t = yy / float(max(1, H - 1))
+        col = tuple(int(round(top_rgb[i] + (bot_rgb[i] - top_rgb[i]) * t)) for i in range(3))
+        d.line([(0, yy), (W, yy)], fill=col + (255,))
+    # 棱线中心对齐最外圈像素中心（inset=0.5px），保证 1px 锐利切面不被超采样摊成 2px
+    pts = [(px * ss, py * ss)
+           for px, py in _rounded_rect_points(w, h, radius, inset=0.5, steps=12)]
+    _stroke_glass_rim(base, pts, w, h, ss, width_px=GLASS_RIM_WIDTH)
+    return base.resize((w, h), Image.LANCZOS)
+
+
+def draw_peek_frame_pil(width, height, edge, material=MATERIAL_MATTE,
+                        glass_opacity=GLASS_OPACITY_DEFAULT):
+    """预览条面板底板：经典哑光（深色渐变 + 1px 细边）或黑曜石液态玻璃（深黑底 + 1px 锐利棱线）。"""
     if not HAS_PIL:
         return None
     w, h = max(8, int(round(width))), max(8, int(round(height)))
@@ -875,9 +1032,11 @@ def draw_peek_frame_pil(width, height, edge):
     outer = [(x * ss, y * ss) for x, y in _peek_shape_points(w, h, edge, PEEK_RADIUS, steps=12)]
     mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(mask).polygon(outer, fill=255)
-    # 克制纵向渐变：上略亮、下压暗，延续 OLED 哑光底板质感
-    top_rgb = _hex_rgb("#141a24")
-    bot_rgb = _hex_rgb("#0a0e14")
+    if material == MATERIAL_LIQUID:
+        top_hex, bot_hex = _glass_base_colors(glass_opacity)
+    else:
+        top_hex, bot_hex = "#141a24", "#0a0e14"
+    top_rgb, bot_rgb = _hex_rgb(top_hex), _hex_rgb(bot_hex)
     grad = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(grad)
     for yy in range(H):
@@ -886,7 +1045,15 @@ def draw_peek_frame_pil(width, height, edge):
         gd.line([(0, yy), (W, yy)], fill=col + (255,))
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     img.paste(grad, (0, 0), mask)
-    # 1px 细亮边内缩 1px，避免被窗口裁剪区域削薄
+    if material == MATERIAL_LIQUID:
+        # 1px 锐利切面高光棱线（左上角约 45% 冷白 → 两侧暗灰，无模糊 Bloom / 无顶部灰白雾层）
+        # 棱线中心对齐最外圈像素中心（+0.5px），保证 1px 锐利切面
+        inset = max(1.0, PEEK_RADIUS - 0.5)
+        border = [((x + 0.5) * ss, (y + 0.5) * ss)
+                  for x, y in _peek_shape_points(w - 1, h - 1, edge, inset, steps=12)]
+        _stroke_glass_rim(img, border, w, h, ss, width_px=GLASS_RIM_WIDTH)
+        return img.resize((w, h), Image.LANCZOS)
+    # 经典哑光：1px 细亮边（与旧版完全一致）
     inset = max(1.0, PEEK_RADIUS - 1.0)
     border = [((x + 1.0) * ss, (y + 1.0) * ss)
               for x, y in _peek_shape_points(w - 2, h - 2, edge, inset, steps=12)]
@@ -1903,6 +2070,24 @@ class TimerApp:
         self.dock_auto_snap = bool(win_cfg0.get("dock_auto_snap", True))
         mode0 = win_cfg0.get("dock_mode", DOCK_MODE_ISLAND)
         self.dock_display_mode = mode0 if mode0 in DOCK_DISPLAY_MODES else DOCK_MODE_ISLAND
+        # 界面材质：经典哑光 / 液态玻璃（Liquid Glass）；旧配置缺字段时默认液态玻璃
+        app_cfg0 = self.data.get("appearance")
+        if not isinstance(app_cfg0, dict):
+            app_cfg0 = {}
+        mat0 = app_cfg0.get("material", MATERIAL_DEFAULT)
+        self.material_mode = mat0 if mat0 in MATERIAL_MODES else MATERIAL_DEFAULT
+        try:
+            op0 = int(round(float(app_cfg0.get("glass_opacity", GLASS_OPACITY_DEFAULT))))
+        except (TypeError, ValueError):
+            op0 = GLASS_OPACITY_DEFAULT
+        try:
+            app_ver0 = int(app_cfg0.get("v", 1))
+        except (TypeError, ValueError):
+            app_ver0 = 1
+        # v1 配置中 82% 是旧版自动写入的默认值，升级到黑曜石玻璃时一次性迁移为新默认 93%
+        if app_ver0 < GLASS_APPEARANCE_VERSION and op0 == 82:
+            op0 = GLASS_OPACITY_DEFAULT
+        self.glass_opacity = max(GLASS_OPACITY_MIN, min(GLASS_OPACITY_MAX, op0))
         try:
             self.dock_offset = int(win_cfg0.get("dock_offset", 0))
         except (TypeError, ValueError):
@@ -1942,6 +2127,17 @@ class TimerApp:
         self._probe_photos = {}
         self._peek_top_layout_cache = None
         self._peek_side_layout_cache = None
+        # 液态玻璃 / Acrylic 状态
+        self._acrylic_supported = (sys.platform == "win32")
+        self._acrylic_active = False
+        self._drag_active = False
+        self._glass_key = None
+        self._glass_header_photo = None
+        self._glass_body_photo = None
+        self._glass_header_canvas = None
+        self._glass_header_visible = False
+        self._glass_header_drawn_key = None
+        self._glass_photos = {}
         self.live_data = {}
         self.live_errors = {}
         self.live_stale = {}
@@ -1996,6 +2192,7 @@ class TimerApp:
         self._build_peek_canvas()
         self._build_menu()
         self._apply_startup_dock()
+        self._apply_material_state(initial=True)
 
         if migrated or not os.path.exists(DATA_FILE):
             self.save_data()
@@ -2229,12 +2426,15 @@ class TimerApp:
         title = tk.Label(hd, text="仪表盘", bg=HEADER_BG, fg=TEXT_MAIN,
                          font=self._font(FS_LG, bold=True))
         title.pack(side="left", padx=(14, 0))
+        self._header_title = title
+        self._header_btns = []
 
         for txt, cmd in (("✕", self.quit_app),
                          ("—", self.toggle_fold),
                          ("⚙", lambda: self.open_editor(tab="activity"))):
             btn = self._header_btn(hd, txt, cmd)
             btn.pack(side="right", padx=(0, RESIZE_EDGE), pady=6)
+            self._header_btns.append(btn)
 
         for w in (hd, title):
             w.bind("<ButtonPress-1>", self._on_press)
@@ -2253,11 +2453,19 @@ class TimerApp:
         grip_tr = tk.Frame(hd, bg=HEADER_BG, cursor="size_ne_sw")
         grip_tr.place(relx=1.0, x=-RESIZE_CORNER, y=0,
                       width=RESIZE_CORNER, height=RESIZE_CORNER)
+        self._header_grips = [grip_l, grip_r, grip_t, grip_tl, grip_tr]
         for grip, zone in ((grip_l, "w"), (grip_r, "e"), (grip_t, "n"),
                            (grip_tl, "nw"), (grip_tr, "ne")):
             grip.bind("<ButtonPress-1>", lambda e, z=zone: self._start_resize(z, e))
             grip.bind("<B1-Motion>", self._on_drag)
             grip.bind("<ButtonRelease-1>", self._on_release)
+
+        # 液态玻璃标题栏底图层（lower 到标题 / 按钮 / 缩放手柄之下，空白区可拖动窗口）
+        self._glass_header_canvas = tk.Canvas(hd, bg=HEADER_BG, highlightthickness=0, bd=0)
+        self._glass_header_canvas.bind("<ButtonPress-1>", self._on_press)
+        self._glass_header_canvas.bind("<B1-Motion>", self._on_drag)
+        self._glass_header_canvas.bind("<ButtonRelease-1>", self._on_header_release)
+        self._glass_header_canvas.bind("<MouseWheel>", self._on_wheel)
 
         # 细分隔线
         self._header_sep = tk.Frame(self.root, bg=BORDER, height=1)
@@ -2267,9 +2475,39 @@ class TimerApp:
         b = tk.Label(parent, text=text, bg=HEADER_BG, fg=HEADER_ICON,
                      font=self._font(FS_LG, sym=True), cursor="hand2", padx=8, pady=3)
         b.bind("<Button-1>", lambda e: cmd())
-        b.bind("<Enter>", lambda e: b.configure(fg=TEXT_MAIN, bg=CARD_BG))
-        b.bind("<Leave>", lambda e: b.configure(fg=HEADER_ICON, bg=HEADER_BG))
+        b.bind("<Enter>", lambda e: b.configure(fg=TEXT_MAIN, bg=self._header_hover_bg()))
+        b.bind("<Leave>", lambda e: b.configure(fg=HEADER_ICON, bg=self._header_child_bg()))
         return b
+
+    def _header_child_bg(self):
+        """标题栏内子控件底色：经典哑光为原 HEADER_BG；液态玻璃匹配玻璃底图顶部色。"""
+        if not self._glass_mode():
+            return HEADER_BG
+        top_hex, bot_hex = _glass_base_colors(self.glass_opacity)
+        return lerp_color(top_hex, bot_hex, 0.22)
+
+    def _header_hover_bg(self):
+        if not self._glass_mode():
+            return CARD_BG
+        base = self._header_child_bg()
+        return lerp_color(base, "#eaf4ff", 0.09)
+
+    def _apply_header_glass_colors(self):
+        """同步标题栏 Label / 按钮 / 缩放手柄底色，消除玻璃底图上的深色矩形补丁。"""
+        key = (self.material_mode, int(self.glass_opacity))
+        if getattr(self, "_header_bg_key", None) == key:
+            return
+        self._header_bg_key = key
+        bg = self._header_child_bg()
+        targets = [getattr(self, "_header_title", None)] + list(getattr(self, "_header_btns", []))
+        targets += list(getattr(self, "_header_grips", []))
+        for w in targets:
+            if w is None:
+                continue
+            try:
+                w.configure(bg=bg)
+            except tk.TclError:
+                pass
 
     def _build_canvas(self):
         self.canvas = tk.Canvas(self.root, bg=BG, highlightthickness=0, bd=0)
@@ -2673,6 +2911,7 @@ class TimerApp:
                 y += ACTIVITY_H + ACTIVITY_GAP
             cy = y + ACTIVITY_H / 2.0
             if state == "working":
+                cap_bg = "#152e21"
                 fg, spec = "#ffffff", name_b
                 # working 胶囊：Pillow 生成暗绿底 + 极柔和内侧渐变绿光 + 清晰亮绿边框（8px 圆角）
                 photo = self._capsule_photo(w, ACTIVITY_H)
@@ -2690,12 +2929,23 @@ class TimerApp:
                                    width=1)
             elif state == "idle":
                 fg, spec = "#e2e8f0", name_r
+                if self._glass_mode():
+                    cap_bg, cap_outline = GLASS_CARD_BG, GLASS_CARD_BORDER
+                else:
+                    cap_bg, cap_outline = "#1f2937", "#4a5568"
                 round_rect(c, x, y, x + w, y + ACTIVITY_H, ACTIVITY_RADIUS,
-                           fill="#1f2937", outline="#4a5568", width=1)
+                           fill=cap_bg, outline=cap_outline, width=1)
             else:
                 fg, spec = "#7b8592", name_r
+                if self._glass_mode():
+                    cap_bg, cap_outline = GLASS_CARD_OFFLINE_BG, "#141b24"
+                else:
+                    cap_bg, cap_outline = "#1a1f27", "#252c36"
                 round_rect(c, x, y, x + w, y + ACTIVITY_H, ACTIVITY_RADIUS,
-                           fill="#1a1f27", outline="#252c36", width=1)
+                           fill=cap_bg, outline=cap_outline, width=1)
+            if self._glass_mode():
+                # 液态玻璃：胶囊顶部 1px 极淡冷白高光顶线
+                self._glass_highlight_line(c, x, y, x + w, cap_bg, inset=6.0)
             dot_cx = x + ACTIVITY_DOT_X
             if state == "working":
                 # LED 圆点柔光光晕（Pillow 透明贴图；缺失时退化为 2 层过渡圆）
@@ -2731,6 +2981,257 @@ class TimerApp:
             self.root.attributes("-alpha", max(0.05, min(1.0, float(value))))
         except tk.TclError:
             pass
+
+    # ---- 界面材质：液态玻璃（Win32 DWM Acrylic + Pillow 光学层）/ 经典哑光 ----
+    def _glass_mode(self):
+        return self.material_mode == MATERIAL_LIQUID
+
+    def _fallback_glass_alpha(self):
+        """Acrylic 不可用时的半透明深色玻璃透明度（随通透度 75%~98% 映射 0.88~0.97，默认 93%≈0.95）。"""
+        op = max(GLASS_OPACITY_MIN, min(GLASS_OPACITY_MAX, int(self.glass_opacity)))
+        t = (op - GLASS_OPACITY_MIN) / float(GLASS_OPACITY_MAX - GLASS_OPACITY_MIN)
+        return 0.88 + t * 0.09
+
+    def _acrylic_should_be_on(self):
+        if not self._glass_mode() or not self._acrylic_supported:
+            return False
+        if self._is_docked() and self.dock_stage == "probe":
+            return False
+        if self._drag_active or self._resizing is not None or self._anim_state is not None:
+            return False
+        return True
+
+    def _set_acrylic_enabled(self, enabled):
+        if enabled and not self._glass_mode():
+            return False
+        if enabled:
+            if not self._acrylic_supported:
+                return False
+            ok = set_window_acrylic(self.root, True, GLASS_TINT_RGB, self.glass_opacity)
+            if not ok:
+                self._acrylic_supported = False
+                self._acrylic_active = False
+                return False
+            self._acrylic_active = True
+            # 主面板 / 展开卡片使用 DWM 原生圆角，避免 Acrylic 溢出圆角产生黑角；吸附条由 Window Region 裁切
+            if not (self._is_docked() and self.dock_stage != "card"):
+                _set_dwm_corner_pref(_window_hwnd(self.root), 2)
+            return True
+        if self._acrylic_active or sys.platform == "win32":
+            set_window_acrylic(self.root, False)
+        self._acrylic_active = False
+        return False
+
+    def _sync_material_effect(self):
+        """同步材质对应的 Acrylic / 降级半透明 / 静止透明度；拖拽、缩放、动画期间自动暂停 Acrylic。"""
+        probe_stage = self._is_docked() and self.dock_stage == "probe"
+        if not self._glass_mode():
+            self._set_acrylic_enabled(False)
+            if self._anim_state is None:
+                self._set_window_alpha(PEEK_PROBE_ALPHA if probe_stage else 1.0)
+            return
+        if self._anim_state is not None:
+            if self._acrylic_active:
+                self._set_acrylic_enabled(False)
+            return
+        desired = self._acrylic_should_be_on()
+        if desired != self._acrylic_active:
+            self._set_acrylic_enabled(desired)
+        if probe_stage:
+            self._set_window_alpha(PEEK_PROBE_ALPHA)
+        elif self._acrylic_active:
+            self._set_window_alpha(1.0)
+        elif self._drag_active or self._resizing is not None:
+            # Acrylic 暂停期间保持平滑半透明
+            self._set_window_alpha(GLASS_DRAG_ALPHA)
+        else:
+            # Acrylic 不支持 / 不可用：优雅降级为干净的半透明深色玻璃
+            self._set_window_alpha(self._fallback_glass_alpha())
+
+    def _draw_glass_header_fallback(self, hc, w, h):
+        """无 Pillow 降级：Tk 线段近似 1px 锐利切面高光（左上角约 45% 冷白衰减到两侧暗灰，无雾层）。"""
+        if not self._glass_mode():
+            return
+        top_hex, bot_hex = _glass_base_colors(self.glass_opacity)
+        base = lerp_color(top_hex, bot_hex, 0.18)
+        try:
+            segs = max(24, int(w // 8))
+            for i in range(segs):
+                x0 = 1 + (w - 2) * i / float(segs)
+                x1 = 1 + (w - 2) * (i + 1) / float(segs)
+                nx = (i + 0.5) / float(segs)
+                a = 0.06 + 0.39 * ((1.0 - nx) ** 1.15)
+                hc.create_line(x0, 1, x1 + 1, 1,
+                               fill=lerp_color(base, "#f2f8ff", a), width=1)
+            vsegs = max(12, int(h // 6))
+            for i in range(vsegs):
+                y0 = 1 + (h - 2) * i / float(vsegs)
+                y1 = 1 + (h - 2) * (i + 1) / float(vsegs)
+                ny = (i + 0.5) / float(vsegs)
+                al = 0.055 + 0.085 * (1.0 - ny)
+                ar = 0.04 + 0.05 * (1.0 - ny)
+                hc.create_line(1, y0, 1, y1 + 1,
+                               fill=lerp_color(base, "#93a3b3", al), width=1)
+                hc.create_line(w - 2, y0, w - 2, y1 + 1,
+                               fill=lerp_color(base, "#6d7c8b", ar), width=1)
+        except tk.TclError:
+            pass
+
+    def _draw_glass_body_fallback(self, c, w, h):
+        """无 Pillow 降级：主画布黑曜石底 + 左右 / 底边 1px 压暗细线（无灰白雾层）。"""
+        if not self._glass_mode():
+            return
+        _top_hex, bot_hex = _glass_base_colors(self.glass_opacity)
+        try:
+            c.create_line(1, 0, 1, h, fill=lerp_color(bot_hex, "#93a3b3", 0.12), width=1)
+            c.create_line(w - 2, 0, w - 2, h, fill=lerp_color(bot_hex, "#6d7c8b", 0.07), width=1)
+            c.create_line(0, h - 2, w, h - 2, fill=lerp_color(bot_hex, "#3a4654", 0.035), width=1)
+        except tk.TclError:
+            pass
+
+    def _update_glass_surfaces(self):
+        """维护主面板液态玻璃底图与标题栏玻璃覆盖层（仅在尺寸 / 材质 / 通透度变化时重绘）。"""
+        liquid = self._glass_mode()
+        hc = getattr(self, "_glass_header_canvas", None)
+        if hc is None:
+            return
+        sep = getattr(self, "_header_sep", None)
+        if not liquid:
+            try:
+                if hc.winfo_manager():
+                    hc.place_forget()
+            except tk.TclError:
+                pass
+            self._glass_header_visible = False
+            self._glass_key = None
+            self._glass_header_photo = None
+            self._glass_body_photo = None
+            self._glass_header_drawn_key = None
+            try:
+                self.canvas.configure(bg=BG)
+                if sep is not None:
+                    sep.configure(bg=BORDER)
+                if self._is_peek():
+                    self.root.configure(bg=PEEK_BG)
+                else:
+                    self.root.configure(bg=BG)
+            except tk.TclError:
+                pass
+            self._apply_header_glass_colors()
+            return
+        w = int(self.win_w)
+        h = HEADER_H if self.collapsed else int(self.win_h)
+        key = (w, h, int(self.glass_opacity), bool(HAS_PIL))
+        if key != self._glass_key:
+            self._glass_key = key
+            self._glass_header_photo = None
+            self._glass_body_photo = None
+            if HAS_PIL:
+                full = draw_glass_backdrop_pil(w, h, radius=GLASS_PANEL_RADIUS,
+                                               glass_opacity=self.glass_opacity)
+                if full is not None:
+                    hh = min(HEADER_H, h)
+                    hdr = full.crop((0, 0, w, hh))
+                    if len(self._glass_photos) > 16:
+                        self._glass_photos.clear()
+                    self._glass_header_photo = self._pil_photo(
+                        hdr, self._glass_photos, ("hdr", key), 16)
+                    if h > hh:
+                        body = full.crop((0, hh, w, h))
+                        self._glass_body_photo = self._pil_photo(
+                            body, self._glass_photos, ("body", key), 16)
+        _top_hex, bot_hex = _glass_base_colors(self.glass_opacity)
+        header_bg = self._header_child_bg()
+        try:
+            hh = min(HEADER_H, int(self.win_h))
+            if not self._glass_header_visible:
+                hc.place(x=0, y=0, relwidth=1.0, height=hh)
+                # Canvas.lower 是画布标签命令，这里需通过 Tcl lower 将底图层降到标题 / 按钮之下
+                hc.tk.call("lower", hc._w)
+                self._glass_header_visible = True
+            if self._glass_header_drawn_key != key:
+                hc.configure(bg=header_bg)
+                hc.delete("all")
+                if self._glass_header_photo is not None:
+                    hc.create_image(0, 0, image=self._glass_header_photo, anchor="nw")
+                else:
+                    self._draw_glass_header_fallback(hc, w, hh)
+                self._glass_header_drawn_key = key
+        except tk.TclError:
+            pass
+        try:
+            self.canvas.configure(bg=bot_hex)
+            if sep is not None:
+                sep.configure(bg="#141a22")
+            self.header.configure(bg=header_bg)
+            if not self._is_peek():
+                self.root.configure(bg=bot_hex)
+        except tk.TclError:
+            pass
+        self._apply_header_glass_colors()
+
+    def _glass_highlight_line(self, c, x1, y, x2, bg, inset=8.0,
+                              alpha=GLASS_CARD_HIGHLIGHT_ALPHA):
+        """液态玻璃卡片 / 胶囊顶部 1px 极淡冷白高光顶线（预混色，兼容无 alpha 的 Tk Canvas）。"""
+        if not self._glass_mode():
+            return
+        if x2 - x1 < 2 * inset + 4:
+            return
+        col = lerp_color(bg, "#eaf4ff", alpha)
+        try:
+            c.create_line(x1 + inset, y + 1.5, x2 - inset, y + 1.5,
+                          fill=col, width=1, capstyle="round")
+        except tk.TclError:
+            pass
+
+    def _apply_material_state(self, initial=False):
+        """应用当前材质 / 通透度：更新玻璃光学层、Acrylic 与透明度，并重绘当前形态。"""
+        self._peek_frame_photos.clear()
+        self._probe_sig = None
+        if self._is_peek():
+            self._sync_material_effect()
+            self._peek_sig = None
+            self._draw_peek(force=True)
+        elif not self.collapsed:
+            self._sync_material_effect()
+            self.redraw()
+        else:
+            self._sync_material_effect()
+            self._update_glass_surfaces()
+
+    def apply_appearance(self, material=None, glass_opacity=None, persist=True):
+        """设置弹窗「外观」页实时预览 / 保存：界面材质模式 + 玻璃通透度。"""
+        changed = False
+        if material in MATERIAL_MODES and material != self.material_mode:
+            self.material_mode = material
+            changed = True
+        if glass_opacity is not None:
+            try:
+                op = int(round(float(glass_opacity)))
+            except (TypeError, ValueError):
+                op = self.glass_opacity
+            op = max(GLASS_OPACITY_MIN, min(GLASS_OPACITY_MAX, op))
+            if op != self.glass_opacity:
+                self.glass_opacity = op
+                changed = True
+        if changed:
+            self._glass_key = None
+            self._glass_header_drawn_key = None
+            self._peek_frame_photos.clear()
+            self._peek_sig = None
+            self._probe_sig = None
+            # 通透度 / 材质变化时立即重下发 Acrylic tint，实现滑块实时预览
+            if self._glass_mode() and self._acrylic_supported and self._acrylic_active:
+                self._set_acrylic_enabled(True)
+        self._apply_material_state()
+        if persist:
+            self.save_appearance()
+
+    def save_appearance(self):
+        self.data["appearance"] = {"material": self.material_mode,
+                                   "glass_opacity": int(self.glass_opacity),
+                                   "v": GLASS_APPEARANCE_VERSION}
+        self.save_data()
 
     def _set_dock_stage(self, stage):
         self.dock_stage = stage
@@ -2770,6 +3271,9 @@ class TimerApp:
         h = max(1, int(round(size[1])))
         sx = int(round(start_xy[0]))
         sy = int(round(start_xy[1]))
+        # 动画期间临时关闭高开销 Acrylic，仅以坐标 + 透明度渐变动画，结束后恢复真实毛玻璃
+        if self._acrylic_active:
+            self._set_acrylic_enabled(False)
         self.root.geometry("%dx%d+%d+%d" % (w, h, sx, sy))
         self.root.update_idletasks()
         self._set_window_alpha(alpha0)
@@ -2785,6 +3289,7 @@ class TimerApp:
             except tk.TclError:
                 return
             self._set_window_alpha(alpha1)
+            self._sync_material_effect()
             if done:
                 try:
                     done()
@@ -2840,6 +3345,8 @@ class TimerApp:
         except tk.TclError:
             pass
         self._set_window_alpha(st["a1"])
+        # 动画结束立即恢复真实亚克力毛玻璃（或经典 / 降级透明度）
+        self._sync_material_effect()
         done = st.get("done")
         if done:
             try:
@@ -2964,6 +3471,7 @@ class TimerApp:
             self._draw_peek(force=True)
             self._peek_armed = not self._pointer_in_rect(tx, ty, pw, ph)
             self._ensure_dock_poll()
+            self._sync_material_effect()
             if persist:
                 self.save_window()
             return
@@ -3052,8 +3560,8 @@ class TimerApp:
                 self.root.update_idletasks()
             except tk.TclError:
                 return
-            self._set_window_alpha(1.0)
             self.redraw()
+            self._sync_material_effect()
             return
         boundary = self._edge_at_monitor_boundary(self.dock_edge, mon, cw, ch, fx, fy)
         if cur_xy is not None:
@@ -3096,11 +3604,11 @@ class TimerApp:
                 self.root.update_idletasks()
             except tk.TclError:
                 return
-            self._set_window_alpha(1.0)
             apply_window_region(self.root, self.dock_edge, pw, ph)
             self._peek_sig = None
             self._draw_peek(force=True)
             self._ensure_dock_poll()
+            self._sync_material_effect()
             return
         boundary = self._edge_at_monitor_boundary(self.dock_edge, mon, pw, ph, fx, fy)
         if cur_xy is not None:
@@ -3150,9 +3658,9 @@ class TimerApp:
         self._drag_from_dock = None
         self._drag_origin_work = None
         self._drag_xy = None
+        self._drag_active = False
         self.topmost = bool(self._pre_dock_topmost)
         self._show_dashboard_ui()
-        self._set_window_alpha(1.0)
         cw, ch = self._card_size()
         if x is None or y is None:
             x, y = self._card_x, self._card_y
@@ -3169,6 +3677,7 @@ class TimerApp:
         apply_round_corners(self.root)
         if not self.collapsed:
             self.redraw()
+        self._sync_material_effect()
         if persist:
             self.save_window()
 
@@ -3462,6 +3971,9 @@ class TimerApp:
             self._moved = True
         if not self._moved:
             return
+        if not self._drag_active:
+            self._drag_active = True
+            self._sync_material_effect()
         if self._peek_drag_detached:
             self._on_drag(e)
             return
@@ -3509,9 +4021,9 @@ class TimerApp:
         self._drag_from_dock = None
         self._drag_origin_work = None
         self._magnet_suppressed = True
+        self._drag_active = True
         self.topmost = bool(self._pre_dock_topmost)
         self._show_dashboard_ui()
-        self._set_window_alpha(1.0)
         self._apply_topmost()
         apply_window_region(self.root, None)
         apply_round_corners(self.root)
@@ -3523,6 +4035,7 @@ class TimerApp:
             return
         if not self.collapsed:
             self.redraw()
+        self._sync_material_effect()
         self._peek_drag_detached = True
         self._press_xy = (e.x_root, e.y_root)
         self._win_xy = (self._card_x, self._card_y)
@@ -3576,6 +4089,7 @@ class TimerApp:
         moved = self._moved
         self._hide_magnet_band()
         self._cancel_hover_jobs()
+        self._drag_active = False
         if detached:
             if moved:
                 self._finish_window_drag(e)
@@ -3585,6 +4099,7 @@ class TimerApp:
             self._drag_from_dock = None
             self._drag_origin_work = None
             self._magnet_suppressed = False
+            self._sync_material_effect()
             return
         if moved:
             self._finish_peek_drag()
@@ -3594,6 +4109,7 @@ class TimerApp:
             self._drag_origin_work = None
             self._magnet_suppressed = False
             self._ensure_dock_poll()
+            self._sync_material_effect()
             return
         self._press_xy = None
         self._moved = False
@@ -3601,12 +4117,14 @@ class TimerApp:
         self._drag_origin_work = None
         self._magnet_suppressed = False
         if not self._is_docked():
+            self._sync_material_effect()
             return
         if self.dock_stage == "probe":
             self._wake_from_probe()
         elif self.dock_stage == "peek":
             self._peek_armed = True
             self._expand_dock()
+        self._sync_material_effect()
 
     # ---- 边缘吸附：预览条数据与 OLED 绘制（Pillow 缓存 + 无 Pillow 降级） ----
     def _tool_outer_ratio(self, key, ring_groups, now):
@@ -3869,7 +4387,8 @@ class TimerApp:
         photo = cache.get(key)
         if photo is not None:
             return photo
-        img = draw_peek_frame_pil(w, h, edge)
+        img = draw_peek_frame_pil(w, h, edge, material=self.material_mode,
+                                  glass_opacity=self.glass_opacity)
         return self._pil_photo(img, cache, key, 8)
 
     def _mini_ring_photo(self, ratio, size, working=False):
@@ -4026,22 +4545,33 @@ class TimerApp:
     def _draw_peek_capsule_bg(self, c, x, y, w, h, state):
         """三态胶囊底框：与主界面第一行状态栏完全同源（8px 圆角、三态配色与 working 柔光底）。"""
         if state == "working":
+            cap_bg = "#152e21"
             photo = self._capsule_photo(w, h)
             if photo is not None:
                 c.create_image(x, y, image=photo, anchor="nw")
-                return
-            round_rect(c, x, y, x + w, y + h, ACTIVITY_RADIUS,
-                       fill="#152e21", outline="#34f57e", width=1)
-            for inset, mix in ((1.4, 0.28), (2.8, 0.12)):
-                round_rect(c, x + inset, y + inset, x + w - inset, y + h - inset,
-                           max(2, ACTIVITY_RADIUS - inset), fill="",
-                           outline=lerp_color("#152e21", "#34f57e", mix), width=1)
+            else:
+                round_rect(c, x, y, x + w, y + h, ACTIVITY_RADIUS,
+                           fill="#152e21", outline="#34f57e", width=1)
+                for inset, mix in ((1.4, 0.28), (2.8, 0.12)):
+                    round_rect(c, x + inset, y + inset, x + w - inset, y + h - inset,
+                               max(2, ACTIVITY_RADIUS - inset), fill="",
+                               outline=lerp_color("#152e21", "#34f57e", mix), width=1)
         elif state == "idle":
+            if self._glass_mode():
+                cap_bg, cap_outline = GLASS_CARD_BG, GLASS_CARD_BORDER
+            else:
+                cap_bg, cap_outline = "#1f2937", "#4a5568"
             round_rect(c, x, y, x + w, y + h, ACTIVITY_RADIUS,
-                       fill="#1f2937", outline="#4a5568", width=1)
+                       fill=cap_bg, outline=cap_outline, width=1)
         else:
+            if self._glass_mode():
+                cap_bg, cap_outline = GLASS_CARD_OFFLINE_BG, "#141b24"
+            else:
+                cap_bg, cap_outline = "#1a1f27", "#252c36"
             round_rect(c, x, y, x + w, y + h, ACTIVITY_RADIUS,
-                       fill="#1a1f27", outline="#252c36", width=1)
+                       fill=cap_bg, outline=cap_outline, width=1)
+        if self._glass_mode():
+            self._glass_highlight_line(c, x, y, x + w, cap_bg, inset=6.0)
 
     def _draw_peek_top(self, c, data, w, h):
         """顶部横向灵动岛（高 36、宽随内容自适应）：6 个三态胶囊 + 右侧 Token 与全部 deadline 订阅尾段。"""
@@ -4197,6 +4727,13 @@ class TimerApp:
             return
         c = self.canvas
         c.delete("all")
+        self._update_glass_surfaces()
+        if self._glass_mode():
+            if self._glass_body_photo is not None:
+                c.create_image(0, 0, image=self._glass_body_photo, anchor="nw")
+            else:
+                self._draw_glass_body_fallback(c, self.win_w,
+                                               max(120, int(self.win_h) - HEADER_H - 1))
         now = datetime.now()
         self._hit_regions = []
         self._badge = None
@@ -4292,7 +4829,7 @@ class TimerApp:
         hovered = self.hover_index in indices
         working = self._card_working(indices)
         if working:
-            bg, outline = "#1b2521", GREEN
+            bg, outline = ("#0d1a15" if self._glass_mode() else "#1b2521"), GREEN
             round_rect(c, x1, y, x2, y + height, 12, fill=bg, outline=outline, width=1)
             # 亮绿外框内侧叠 3 层快速衰减的绿色溢光边（模拟边框向卡内散出的柔和光）
             for inset, mix, stroke in ((1.3, 0.40, 2), (2.8, 0.20, 2), (4.4, 0.09, 1)):
@@ -4300,8 +4837,15 @@ class TimerApp:
                            max(4, 12 - inset), fill="",
                            outline=lerp_color(bg, GREEN, mix), width=stroke)
         else:
-            bg, outline = (CARD_HOVER if hovered else CARD_BG), CARD_BORDER
+            if self._glass_mode():
+                bg = GLASS_CARD_HOVER if hovered else GLASS_CARD_BG
+                outline = GLASS_CARD_BORDER_HOVER if hovered else GLASS_CARD_BORDER
+            else:
+                bg, outline = (CARD_HOVER if hovered else CARD_BG), CARD_BORDER
             round_rect(c, x1, y, x2, y + height, 12, fill=bg, outline=outline, width=1)
+        if self._glass_mode():
+            # 液态玻璃悬浮卡片：顶部 1px 极淡冷白高光顶线
+            self._glass_highlight_line(c, x1, y, x2, bg, inset=14.0)
 
         short, long_ = self._ring_items(indices)
         short_slot = self._ring_slot(short, now) if short is not None else None
@@ -4515,8 +5059,16 @@ class TimerApp:
             bar_total = len(rows) * bar_h + (len(rows) - 1) * bar_gap
             row_h = BAR_BARS_TOP + bar_total + BAR_BOTTOM_PAD + row_extra
             hovered = self.hover_index == idx
+            if self._glass_mode():
+                row_bg = GLASS_CARD_HOVER if hovered else GLASS_CARD_BG
+            else:
+                row_bg = CARD_HOVER if hovered else "#191d24"
             round_rect(c, PAD_X, y, self.win_w - PAD_X, y + row_h, 8,
-                       fill=(CARD_HOVER if hovered else "#191d24"), outline="")
+                       fill=row_bg, outline="")
+            if self._glass_mode():
+                # 底部进度条玻璃悬浮卡片：顶部 1px 极淡冷白高光顶线
+                self._glass_highlight_line(c, PAD_X, y, self.win_w - PAD_X,
+                                           row_bg, inset=8.0)
             cy = y + BAR_TEXT_CY + shift
             x_left = PAD_X + 12
             x_right = self.win_w - PAD_X - 12
@@ -4590,9 +5142,17 @@ class TimerApp:
 
     def _draw_group_card(self, c, indices, now, y, height):
         x1, x2 = PAD_X, self.win_w - PAD_X
-        bg = CARD_HOVER if self.hover_index in indices else CARD_BG
+        hovered = self.hover_index in indices
+        if self._glass_mode():
+            bg = GLASS_CARD_HOVER if hovered else GLASS_CARD_BG
+            border = GLASS_CARD_BORDER_HOVER if hovered else GLASS_CARD_BORDER
+        else:
+            bg = CARD_HOVER if hovered else CARD_BG
+            border = CARD_BORDER
         round_rect(c, x1, y, x2, y + height, 12, fill=bg,
-                   outline=CARD_BORDER, width=1)
+                   outline=border, width=1)
+        if self._glass_mode():
+            self._glass_highlight_line(c, x1, y, x2, bg, inset=14.0)
         # 该软件正在工作时，卡片左侧亮起柔和的绿色竖条（与顶部胶囊联动）
         if self._card_working(indices):
             round_rect(c, x1 + 4, y + 11, x1 + 7, y + height - 11, 2,
@@ -4666,9 +5226,17 @@ class TimerApp:
 
     def _draw_card(self, c, idx, item, now, y):
         x1, x2 = PAD_X, self.win_w - PAD_X
-        bg = CARD_HOVER if idx == self.hover_index else CARD_BG
+        hovered = idx == self.hover_index
+        if self._glass_mode():
+            bg = GLASS_CARD_HOVER if hovered else GLASS_CARD_BG
+            border = GLASS_CARD_BORDER_HOVER if hovered else GLASS_CARD_BORDER
+        else:
+            bg = CARD_HOVER if hovered else CARD_BG
+            border = CARD_BORDER
         round_rect(c, x1, y, x2, y + CARD_H, 12, fill=bg,
-                   outline=CARD_BORDER, width=1)
+                   outline=border, width=1)
+        if self._glass_mode():
+            self._glass_highlight_line(c, x1, y, x2, bg, inset=14.0)
         if self._card_working([idx]):
             round_rect(c, x1 + 4, y + 10, x1 + 7, y + CARD_H - 10, 2,
                        fill=GREEN, outline="")
@@ -4886,6 +5454,8 @@ class TimerApp:
         self._moved = False
         self._drag_from_dock = None
         self._drag_origin_work = None
+        self._drag_active = False
+        self._sync_material_effect()
 
     def _resize_zone(self, x, y):
         """判断画布内 (x, y) 是否在缩放热区（左右边缘、下边缘、左下/右下角）。"""
@@ -5024,6 +5594,9 @@ class TimerApp:
             self._moved = True
         if not self._moved:
             return
+        if not self._drag_active:
+            self._drag_active = True
+            self._sync_material_effect()
         nx = self._win_xy[0] + dx
         ny = self._win_xy[1] + dy
         w = self.win_w
@@ -5102,14 +5675,15 @@ class TimerApp:
         self._drag_from_dock = None
         self._drag_origin_work = None
         self._magnet_suppressed = True
+        self._drag_active = True
         self.topmost = bool(self._pre_dock_topmost)
-        self._set_window_alpha(1.0)
         apply_window_region(self.root, None)
         apply_round_corners(self.root)
         self._apply_topmost()
         nx, ny = self._clamp_to_screen(nx, ny, w, h)
         self._card_x, self._card_y = int(nx), int(ny)
         self.root.geometry("%dx%d+%d+%d" % (w, h, int(nx), int(ny)))
+        self._sync_material_effect()
         self._press_xy = (e.x_root, e.y_root)
         self._win_xy = (int(nx), int(ny))
         self._drag_xy = (int(nx), int(ny))
@@ -5199,6 +5773,8 @@ class TimerApp:
                 self._snap_docked_after_resize()
             self.save_window()          # 持久化 window.width / height / x / y
             self.redraw()
+            self._update_glass_surfaces()
+            self._sync_material_effect()
             if e.widget is self.canvas:
                 self._set_canvas_cursor(self._zone_cursor(self._resize_zone(e.x, e.y)))
             return
@@ -5213,6 +5789,8 @@ class TimerApp:
         self._press_xy = None
         self._moved = False
         self._magnet_suppressed = False
+        self._drag_active = False
+        self._sync_material_effect()
 
     def _on_header_release(self, e):
         if self._moved:
@@ -5223,6 +5801,8 @@ class TimerApp:
         self._press_xy = None
         self._moved = False
         self._magnet_suppressed = False
+        self._drag_active = False
+        self._sync_material_effect()
 
     def _on_double_click(self, e):
         """双击底部边缘（不含左右下角）：一键恢复默认推荐高度。"""
@@ -5351,6 +5931,8 @@ class TimerApp:
                 self.root.update_idletasks()
                 if not self.collapsed:
                     self.redraw()
+                self._update_glass_surfaces()
+                self._sync_material_effect()
                 self.save_window()
                 return
             x, y = self.root.winfo_x(), self.root.winfo_y()
@@ -5366,6 +5948,8 @@ class TimerApp:
             self.root.geometry("%dx%d+%d+%d" % (self.win_w, h, x, y))
             if not self.collapsed:
                 self.redraw()
+            self._update_glass_surfaces()
+            self._sync_material_effect()
         except tk.TclError:
             pass
         self.save_window()
@@ -5393,6 +5977,12 @@ class TimerApp:
         self._cancel_dock_anim()
         self._hide_magnet_band()
         self._stop_dock_poll()
+        if sys.platform == "win32":
+            try:
+                set_window_acrylic(self.root, False)
+            except Exception:
+                pass
+        self._acrylic_active = False
         self._set_window_alpha(1.0)
         self.save_window()
         self.root.destroy()
@@ -5423,6 +6013,9 @@ class TimerApp:
         except tk.TclError:
             return
         win.pop("view", None)  # 清理旧版遗留的视图字段
+        self.data["appearance"] = {"material": self.material_mode,
+                                   "glass_opacity": int(self.glass_opacity),
+                                   "v": GLASS_APPEARANCE_VERSION}
         self.save_data()
 
     def save_data(self):
@@ -5451,7 +6044,12 @@ class EditDialog(tk.Toplevel):
         self._loading = False
         self._color = "#58a6ff"
         self._destroyed = False
-        self.start_tab = tab if tab in ("entries", "activity", "dock") else "entries"
+        self._saved = False
+        self._appearance_dirty = False
+        self._orig_material = getattr(app, "material_mode", MATERIAL_DEFAULT)
+        self._orig_opacity = getattr(app, "glass_opacity", GLASS_OPACITY_DEFAULT)
+        self.start_tab = (tab if tab in ("entries", "activity", "appearance", "dock")
+                          else "entries")
         self._active_tab = None
         self._activity_vars = {}
         self._activity_status_labels = {}
@@ -5502,6 +6100,14 @@ class EditDialog(tk.Toplevel):
             return
         self._destroyed = True
         self._stop_activity_status_poll()
+        # 未保存关闭：若外观页做过实时预览，恢复打开弹窗前的材质设置
+        if (not getattr(self, "_saved", False)
+                and getattr(self, "_appearance_dirty", False)
+                and hasattr(self.app, "apply_appearance")):
+            try:
+                self.app.apply_appearance(self._orig_material, self._orig_opacity, persist=False)
+            except Exception:
+                pass
         try:
             if hasattr(self.app, "_dialogs"):
                 self.app._dialogs.discard(self)
@@ -5535,7 +6141,7 @@ class EditDialog(tk.Toplevel):
         tabbar.pack(side="top", fill="x", padx=14, pady=(10, 0))
         self._tab_buttons = {}
         for key, text in (("entries", "条目设置"), ("activity", "状态栏设置"),
-                          ("dock", "边缘吸附")):
+                          ("appearance", "外观"), ("dock", "边缘吸附")):
             btn = tk.Label(tabbar, text=text, bg=BG, fg=TEXT_SUB,
                            font=ui_font(FS_MD, bold=True), padx=10, pady=5,
                            cursor="hand2")
@@ -5547,6 +6153,7 @@ class EditDialog(tk.Toplevel):
         self.content.pack(fill="both", expand=True)
         self.entries_tab = tk.Frame(self.content, bg=BG)
         self.activity_tab = tk.Frame(self.content, bg=BG)
+        self.appearance_tab = tk.Frame(self.content, bg=BG)
         self.dock_tab = tk.Frame(self.content, bg=BG)
 
         left = tk.Frame(self.entries_tab, bg=BG)
@@ -5711,16 +6318,18 @@ class EditDialog(tk.Toplevel):
         # 底部按钮已在上方创建
         self._on_type_change()
         self._build_activity_tab()
+        self._build_appearance_tab()
         self._build_dock_tab()
         self._show_tab(self.start_tab)
 
-    # ---- 设置页签：条目设置 / 状态栏设置 / 边缘吸附 ----
+    # ---- 设置页签：条目设置 / 状态栏设置 / 外观 / 边缘吸附 ----
     def _show_tab(self, key):
-        if key not in ("entries", "activity", "dock"):
+        if key not in ("entries", "activity", "appearance", "dock"):
             key = "entries"
         self._active_tab = key
         self.entries_tab.pack_forget()
         self.activity_tab.pack_forget()
+        self.appearance_tab.pack_forget()
         self.dock_tab.pack_forget()
         if key == "entries":
             self.entries_tab.pack(fill="both", expand=True)
@@ -5728,6 +6337,9 @@ class EditDialog(tk.Toplevel):
         elif key == "activity":
             self.activity_tab.pack(fill="both", expand=True)
             self._start_activity_status_poll()
+        elif key == "appearance":
+            self.appearance_tab.pack(fill="both", expand=True)
+            self._stop_activity_status_poll()
         else:
             self.dock_tab.pack(fill="both", expand=True)
             self._stop_activity_status_poll()
@@ -5759,6 +6371,141 @@ class EditDialog(tk.Toplevel):
     def _selected_dock_display(self):
         label = self.var_dock_display.get() if hasattr(self, "var_dock_display") else "常驻灵动岛"
         return DOCK_MODE_PROBE if label == "自动半隐藏探头" else DOCK_MODE_ISLAND
+
+    # ---- 设置页签：外观（经典哑光 / 液态玻璃 + 通透度实时预览） ----
+    @staticmethod
+    def _material_label(mode):
+        return "液态玻璃（Liquid Glass）" if mode == MATERIAL_LIQUID else "经典哑光"
+
+    def _selected_material(self):
+        label = self.var_material_label.get() if hasattr(self, "var_material_label") else "液态玻璃（Liquid Glass）"
+        return MATERIAL_MATTE if label == "经典哑光" else MATERIAL_LIQUID
+
+    def _glass_slider_x(self, op):
+        w = int(self.scale_glass.winfo_width() or 300)
+        pad = 10.0
+        frac = (max(GLASS_OPACITY_MIN, min(GLASS_OPACITY_MAX, float(op))) - GLASS_OPACITY_MIN) / float(
+            GLASS_OPACITY_MAX - GLASS_OPACITY_MIN)
+        return pad + frac * max(1.0, w - 2 * pad)
+
+    def _draw_glass_slider(self):
+        """自绘深色液态玻璃通透度滑块（深色底 + 亮蓝已选轨道 + 冷白圆形滑块）。"""
+        c = getattr(self, "scale_glass", None)
+        if c is None:
+            return
+        try:
+            w = max(120, int(c.winfo_width() or 300))
+            h = 26
+            c.delete("all")
+            x0, x1, y = 10.0, w - 10.0, h / 2.0
+            c.create_line(x0, y, x1, y, fill="#2b3444", width=6, capstyle="round")
+            try:
+                op = float(self.var_glass_opacity.get())
+            except Exception:
+                op = float(self._orig_opacity)
+            xk = self._glass_slider_x(op)
+            c.create_line(x0, y, xk, y, fill="#57a7ff", width=6, capstyle="round")
+            c.create_oval(xk - 7, y - 7, xk + 7, y + 7,
+                          fill="#eaf4ff", outline="#3b82f6", width=2)
+        except Exception:
+            pass
+
+    def _on_glass_slider(self, e):
+        try:
+            w = max(120, int(self.scale_glass.winfo_width() or 300))
+            pad = 10.0
+            x = max(pad, min(w - pad, float(e.x)))
+            frac = (x - pad) / max(1.0, w - 2 * pad)
+            op = int(round(GLASS_OPACITY_MIN + frac * (GLASS_OPACITY_MAX - GLASS_OPACITY_MIN)))
+            op = max(GLASS_OPACITY_MIN, min(GLASS_OPACITY_MAX, op))
+            self.var_glass_opacity.set(op)
+            self._preview_appearance()
+        except Exception:
+            pass
+
+    def _preview_appearance(self, _val=None):
+        """外观页实时预览：切换材质 / 拖动通透度滑块立即反映在主窗口与吸附预览条。"""
+        try:
+            op = int(round(float(self.var_glass_opacity.get())))
+        except Exception:
+            op = int(self._orig_opacity)
+        try:
+            self.lbl_glass_value.configure(text="%d%%" % op)
+        except Exception:
+            pass
+        self._draw_glass_slider()
+        self._appearance_dirty = True
+        if hasattr(self.app, "apply_appearance"):
+            try:
+                self.app.apply_appearance(self._selected_material(), op, persist=False)
+            except Exception:
+                pass
+
+    def _build_appearance_tab(self):
+        parent = self.appearance_tab
+        tk.Label(parent,
+                 text="液态玻璃（Liquid Glass）基于 Win32 DWM Acrylic 实时虚化桌面背景，采用极深黑曜石蓝黑底色（#0a0d13~#0d1118）与内部卡片 #111620，\n"
+                      "仅靠外圈 1px 锐利切面高光棱线（左上角约 45% 冷白平滑衰减到暗灰）与卡片顶部约 14% 冷白微光顶线撑起黑水晶质感，不铺灰白雾层；\n"
+                      "前景白色标题、OLED 发光圆环与蓝色光条始终 100% 锐利高亮。拖拽 / 八方向缩放 / 140ms 滑出动画期间自动暂停 Acrylic 并保持平滑半透明。",
+                 bg=BG, fg=TEXT_DIM, font=ui_font(FS_SM), justify="left",
+                 wraplength=676).pack(anchor="w", padx=14, pady=(10, 6))
+
+        box = tk.Frame(parent, bg=CARD_BG, highlightthickness=1,
+                       highlightbackground=BORDER)
+        box.pack(fill="x", padx=14, pady=(8, 8))
+
+        row = tk.Frame(box, bg=CARD_BG)
+        row.pack(fill="x", padx=16, pady=(14, 8))
+        tk.Label(row, text="界面材质", bg=CARD_BG, fg=TEXT_MAIN,
+                 font=ui_font(FS_MD, bold=True)).pack(side="left", padx=(0, 18))
+        self.var_material_label = tk.StringVar(value=self._material_label(self._orig_material))
+        for _mode, label in ((MATERIAL_LIQUID, "液态玻璃（Liquid Glass）"),
+                             (MATERIAL_MATTE, "经典哑光")):
+            tk.Radiobutton(row, text=label, variable=self.var_material_label, value=label,
+                           command=self._preview_appearance,
+                           bg=CARD_BG, fg=TEXT_MAIN, selectcolor="#2f5fa8",
+                           activebackground=CARD_BG, activeforeground=TEXT_MAIN,
+                           font=ui_font(FS_MD), bd=0, highlightthickness=0,
+                           cursor="hand2").pack(side="left", padx=(0, 18))
+        tk.Label(row, text="经典哑光可一键无损还原原外观",
+                 bg=CARD_BG, fg=TEXT_DIM, font=ui_font(FS_SM)).pack(side="left")
+
+        row2 = tk.Frame(box, bg=CARD_BG)
+        row2.pack(fill="x", padx=16, pady=(6, 14))
+        tk.Label(row2, text="玻璃通透度", bg=CARD_BG, fg=TEXT_MAIN,
+                 font=ui_font(FS_MD, bold=True)).pack(side="left", padx=(0, 18))
+        self.var_glass_opacity = tk.IntVar(value=int(self._orig_opacity))
+        self.scale_glass = tk.Canvas(row2, width=300, height=26, bg=CARD_BG,
+                                     highlightthickness=0, bd=0, cursor="hand2")
+        self.scale_glass.pack(side="left")
+        self.scale_glass.bind("<ButtonPress-1>", self._on_glass_slider)
+        self.scale_glass.bind("<B1-Motion>", self._on_glass_slider)
+        self.scale_glass.bind("<Configure>", lambda _e: self._draw_glass_slider())
+        self._draw_glass_slider()
+        self.lbl_glass_value = tk.Label(row2, text="%d%%" % int(self._orig_opacity),
+                                        bg=CARD_BG, fg="#9ad8ff",
+                                        font=ui_font(FS_MD, bold=True), width=5)
+        self.lbl_glass_value.pack(side="left", padx=(10, 0))
+        tk.Label(row2, text="75% 更通透 · 93% 默认 · 98% 更沉稳",
+                 bg=CARD_BG, fg=TEXT_DIM, font=ui_font(FS_SM)).pack(side="left", padx=(10, 0))
+
+        tips = tk.Frame(parent, bg=BG)
+        tips.pack(fill="x", padx=14, pady=(8, 0))
+        for title, desc in (
+            ("Acrylic", "优先调用 user32.SetWindowCompositionAttribute（ACCENT_ENABLE_ACRYLICBLURBEHIND）"
+                        " + 极深纯黑蓝 #080b10 高不透明熏黑 tint；不支持时优雅降级为半透明黑曜石玻璃"),
+            ("高光棱边", "外圈 1px 锐利切面棱线：左上角约 45% 冷白沿顶边平滑衰减，两侧与底边收暗为暗灰；"
+                        "已彻底移除顶部大面积灰白反光雾层（≤1.5% 或 0）"),
+            ("悬浮卡片", "内部卡片底色压深至 #111620（悬停 #151d2a、offline #0b0f16），边框压暗为 #1b2532，"
+                        "仅顶部保留 1px 约 14% 冷白微光反光线，OLED 发光元件保持 100% 鲜亮"),
+        ):
+            line = tk.Frame(tips, bg=BG)
+            line.pack(fill="x", pady=4)
+            tk.Label(line, text=title, bg=BG, fg=TEXT_MAIN, width=10, anchor="w",
+                     font=ui_font(FS_MD, bold=True)).pack(side="left")
+            tk.Label(line, text=desc, bg=BG, fg=TEXT_SUB, anchor="w",
+                     wraplength=580, justify="left",
+                     font=ui_font(FS_SM)).pack(side="left")
 
     def _build_dock_tab(self):
         parent = self.dock_tab
@@ -6189,9 +6936,17 @@ class EditDialog(tk.Toplevel):
         dock_edge = self._selected_dock_edge()
         dock_auto = bool(self.var_dock_auto.get())
         dock_display = self._selected_dock_display()
+        material = self._selected_material()
+        try:
+            glass_opacity = int(round(float(self.var_glass_opacity.get())))
+        except Exception:
+            glass_opacity = int(self._orig_opacity)
+        self._saved = True
         self.destroy()
         if hasattr(self.app, "apply_dock_config"):
             self.app.apply_dock_config(dock_edge, dock_auto, dock_display)
+        if hasattr(self.app, "apply_appearance"):
+            self.app.apply_appearance(material, glass_opacity, persist=True)
 
 
 # ---------------- 系统辅助 ----------------
@@ -6262,6 +7017,56 @@ def monitor_rects_at(x, y, root=None):
     vx, vy, vw, vh = virtual_screen_bounds(root)
     fallback = (int(vx), int(vy), int(vx + vw), int(vy + vh))
     return {"monitor": fallback, "work": fallback}
+
+
+class _ACCENTPOLICY(ctypes.Structure):
+    _fields_ = [("AccentState", ctypes.c_int), ("AccentFlags", ctypes.c_int),
+                ("GradientColor", ctypes.c_uint32), ("AnimationId", ctypes.c_int)]
+
+
+class _WINCOMPATTRDATA(ctypes.Structure):
+    _fields_ = [("Attribute", ctypes.c_int), ("Data", ctypes.c_void_p),
+                ("SizeOfData", ctypes.c_size_t)]
+
+
+def set_window_acrylic(root, enabled=True, tint_rgb=GLASS_TINT_RGB,
+                       opacity=GLASS_OPACITY_DEFAULT):
+    """Win32 DWM Acrylic 实时背景虚化开关；返回 API 是否调用成功。
+
+    使用 user32.SetWindowCompositionAttribute(WCA_ACCENT_POLICY=19)：
+      enabled=True  → ACCENT_ENABLE_ACRYLICBLURBEHIND(4)，极深纯黑蓝 #080b10 tint（ABGR）+ 高不透明 alpha
+      enabled=False → ACCENT_DISABLED(0)，立即关闭高开销模糊（拖拽 / 缩放 / 动画期间使用）
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        hwnd = _window_hwnd(root)
+        if not hwnd:
+            try:
+                hwnd = int(root.winfo_id())
+            except Exception:
+                hwnd = 0
+        if not hwnd:
+            return False
+        user32 = ctypes.windll.user32
+        fn = getattr(user32, "SetWindowCompositionAttribute", None)
+        if fn is None:
+            return False
+        fn.argtypes = [ctypes.c_void_p, ctypes.POINTER(_WINCOMPATTRDATA)]
+        fn.restype = ctypes.c_int
+        if enabled:
+            r, g, b = tint_rgb
+            op = max(GLASS_OPACITY_MIN, min(GLASS_OPACITY_MAX, int(round(opacity))))
+            alpha = int(round(op / 100.0 * 255.0))
+            color = ((alpha & 0xFF) << 24) | ((b & 0xFF) << 16) | ((g & 0xFF) << 8) | (r & 0xFF)
+            policy = _ACCENTPOLICY(4, 2, color, 0)   # ACCENT_ENABLE_ACRYLICBLURBEHIND
+        else:
+            policy = _ACCENTPOLICY(0, 0, 0, 0)       # ACCENT_DISABLED
+        data = _WINCOMPATTRDATA(19, ctypes.addressof(policy), ctypes.sizeof(policy))
+        res = fn(ctypes.c_void_p(int(hwnd)), ctypes.byref(data))
+        return bool(res)
+    except Exception:
+        return False
 
 
 def _set_dwm_corner_pref(hwnd, pref):

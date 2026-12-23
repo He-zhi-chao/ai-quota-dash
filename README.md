@@ -13,12 +13,19 @@ Windows 桌面悬浮看板（窗口标题与标题栏均为「仪表盘」），
 - **底部 30 天等比例多行倒计时条**：Token Plan 与订阅到期条目统一单行结构，1 行 = 30 天、最多 3 行（1/2/3 行粗细自适应 7/5/3px），按绝对剩余天数分档配色
 - **八方向自由缩放**：四条边 + 四个角热区拖动调整窗口大小（420–720 × 300–900px）；高度变化时双同心环卡片等比放大、底部条形区均匀分配内边距与行距；双击底边恢复默认高度；宽高与位置一并记忆到 `data.json`
 - **三向边缘吸附 + 磁吸光带 + 140ms 抽屉动画 + 半隐藏探头**：拖拽靠近当前显示器顶 / 左 / 右边缘 ≤24px 立即磁吸贴边并亮起亮青绿提示光带，沿边可滑动，向内拖离 >36px 才挣脱；松手吸附为 HUD 预览条（顶部高 36px、常规约 638px 并随订阅数量自适应加宽的灵动岛；左右宽 62px、高度随订阅数量自适应的纵向 HUD），以「圆环嵌进状态胶囊」延续主界面三态风格，尾段完整展示 Token Plan 与全部 deadline 订阅（配置色圆点 + 剩余天数 + 2px 微光条）；展开 / 收起使用 140ms cubic ease-out 滑出 / 收回动画（单次设尺寸 + 坐标 / 透明度过渡，无重复重绘）；可选「自动半隐藏探头」平时仅露 10px 并把透明度降到 0.75、保留活跃工具绿光辉晕，触碰 100ms 滑出灵动岛、停留 240ms 或单击展开，移开 350ms 缩回探头；弹窗 / 拖拽 / 缩放期间锁定展开态，动画可安全中断反向过渡
+- **v2.0.0 黑曜石液态玻璃（Liquid Glass）桌面版**：重构为「Python 后端 + `pywebview`（Windows 原生 WebView2）+ 单文件 HTML/CSS/JS 前端（`ui/index.html`）」架构。`backend.py` 完整复用 `quota_timer.py` 的实时额度、峰谷规则、Win32 三态活跃检测与 `data.json` 兼容读写；`main.py` 以 `frameless + transparent + 逐像素透明 WebView2`（`DefaultBackgroundColor = ARGB(0,0,0,0)`）创建无边框窗口，纯黑低透 Win32 `SetWindowCompositionAttribute`（`ACCENT_ENABLE_ACRYLICBLURBEHIND`，tint `ARGB 0x3005070c` / `AccentFlags=0`）实现真实毛玻璃，并始终强制 `DWMWA_USE_IMMERSIVE_DARK_MODE=1` 与圆角、关闭 Win11 系统 backdrop（避免灰底与浅色 Caption 残影），经典哑光模式以 `ACCENT_DISABLED` 彻底关闭毛玻璃并还原 `#0f131a` 不透明深色板；CSS 液态玻璃主体默认 `rgba(8, 12, 18, 0.36)`，通透度滑块实时在 `0.15～0.75` 调节，内部卡片 `rgba(14, 20, 30, 0.32)` + `inset 0 1px 0 rgba(255,255,255,0.22)` 顶部高光线 + 外框对角折射高光边，经典哑光为 `#0f131a` / `#161b24` 并关闭玻璃棱线；3 档字号体系、三态胶囊、SVG 纤细双同心环 + CSS `drop-shadow` OLED 自发光、底部 30 天等比例发光条（10/20 天刻痕 + 7/3/1 天预警）全部延续 v1.2.0 规范；齿轮设置弹窗同为半透玻璃风格，含材质模式、75%~98% 通透度滑块实时预览、边缘吸附模式、进程 / 窗口关键词配置与条目增删改；拖拽 / 八方向缩放由后端 Win32 原生跟随，三向磁吸、青绿阻力光带、140ms 阻尼抽屉动画、常驻灵动岛 / 自动半隐藏探头模式（10px 绿光探头）与多显示器工作区探测全部保留；`data.json` 与 v1.2.0 100% 兼容（旧默认 82% 自动迁移为 93%）
 - **多显示器支持**：使用 `ctypes` 调用 Win32 `MonitorFromPoint` / `GetMonitorInfoW` 获取当前显示器 `rcWork` / `rcMonitor`，并保留虚拟桌面范围限制窗口位置与拖拽边界；多屏下准确吸附当前屏幕边缘，主窗在副屏时编辑弹窗就近弹出
 - **桌面悬浮体验**：无边框、可拖动、可折叠、可置顶、Windows 11 圆角与 DPI 适配
-- **零强制第三方依赖**：标准库 + tkinter 即可运行；仅 `Pillow` 为可选依赖（同心环抗锯齿与光学辉光，缺失时自动降级回纯色 Tkinter 绘制）
-- **低开销缓存**：所有 Pillow 发光图层仅在额度数值、活跃状态或窗口尺寸变化时重新生成并缓存为 `PhotoImage`，每秒倒计时刷新直接复用缓存，不重复做模糊运算
+- **轻量依赖**：仅新增 `pywebview`（使用系统自带 WebView2 运行时，无 Electron / Chromium 体积臃肿）；`Pillow` 仍为可选依赖（v1 经典 Tk 版同心环光学层使用，v2 前端为纯内联 SVG / CSS，不依赖 Pillow）
+- **低开销刷新**：v2 前端由后端每秒推送一次紧凑状态快照（仅变化时立即推送），CSS 过渡与 SVG 发光全部 GPU 合成；v1 经典 Tk 版（`quota_timer.py`）仍保留并可独立运行
 
 ## 更新说明
+
+### v2.0.0
+
+- **全新渲染架构**：升级为 Python 后端 + Windows 原生 WebView2（pywebview）+ 单文件 HTML/CSS/SVG GPU 硬件加速界面（`ui/index.html`），完整保留原有纯本地额度抓取与三态进程监测，不引入 Electron / 重型 Chromium，体积依然轻巧
+- **真·深色液态玻璃（Liquid Glass）**：打通 WebView2 逐像素透明通道 + Win32 纯黑低透 DWM 亚克力实时背景虚化，搭配锐利 1px 玻璃切面高光；支持在设置中一键切换「液态玻璃 / 经典哑光」并实时调节玻璃通透度
+- **旗舰级 OLED 发光与三向灵动岛**：60fps SVG 自发光细环与发光进度条，支持顶边横向灵动岛、左右侧边 HUD、磁吸阻力光带、阻尼滑出动画与半隐藏探头模式
 
 ### v1.2.0
 
@@ -47,44 +54,42 @@ Windows 桌面悬浮看板（窗口标题与标题栏均为「仪表盘」），
 
 - 单文件绿色版，无需安装 Python
 - 首次运行会在 exe 同目录自动生成 `data.json`（条目与窗口配置）
-- 窗口默认宽度 476px（顶部 6 个活跃胶囊单行排开），出现在主屏右上角，**不默认置顶**；可在右键菜单勾选「窗口置顶」
+- 窗口默认宽度 476px（顶部 6 个活跃胶囊单行排开），出现在主屏右上角；吸附时自动置顶，普通卡片态可在设置 → 边缘吸附中勾选「窗口置顶」
 
-### 方式二：源码运行
+### 方式二：源码运行（v2.0.0 液态玻璃版）
 
-需要 Python 3.10+（Windows 自带 tkinter）：
-
-```bash
-python quota_timer.py
-# 或双击 启动.bat（后台静默启动）
-```
-
-可选安装 Pillow 启用同心环 4× 超采样抗锯齿与光学辉光（未安装时自动降级为原生 `create_arc` / 纯色绘制，功能不受影响）：
+需要 Python 3.10+ 与 Windows 11/10 自带的 **WebView2 Runtime**（Win11 默认内置）：
 
 ```bash
 pip install -r requirements.txt
+python main.py
+# 或双击 启动.bat（后台静默启动）
 ```
 
-窗口位置、宽度、高度、折叠状态自动保存到同目录 `data.json`。
+> v1.2.0 经典 Tk 版仍保留在 `quota_timer.py`，可执行 `python quota_timer.py` 独立运行；两版共享同一份 `data.json`。
+
+窗口位置、宽度、高度、折叠状态、吸附边缘与材质配置自动保存到同目录 `data.json`。
 
 ## 打包为 Windows EXE
 
-使用 PyInstaller 单文件、无控制台打包：
+使用 PyInstaller 单文件、无控制台打包，并通过 `--add-data "ui;ui"` 将前端 `ui` 目录打入 exe：
 
 ```bash
-pip install pyinstaller pillow
-pyinstaller --noconfirm --onefile --windowed --name Dashboard quota_timer.py
+pip install -r requirements.txt
+pip install -r requirements-build.txt
+pyinstaller --noconfirm --onefile --windowed --name Dashboard --icon=app.ico ^
+  --add-data "ui;ui" --collect-all webview --collect-all pythonnet --collect-all clr_loader --hidden-import clr main.py
 ```
 
 也可以直接双击 `build.bat`：
 
-- 自动执行 `pyinstaller --noconfirm --onefile --windowed --name Dashboard quota_timer.py`
-- 若同目录存在 `app.ico`，会自动附加 `--icon=app.ico`
+- 自动执行上述 PyInstaller 命令（自动附加 `app.ico` 与 `ui` 资源）
 - 未安装 PyInstaller 时会给出安装提示；构建成功后得到 `dist\Dashboard.exe`
 
 打包说明：
 
-- 已适配打包态：`APP_DIR` 在 `sys.frozen` 为真时取 `os.path.dirname(sys.executable)`，因此 `data.json` 会读写于 exe 同目录；源码运行时仍为 `quota_timer.py` 所在目录
-- 构建环境安装了 Pillow 时会一并打入（保留平滑同心环）；未安装 Pillow 也能正常打包并自动降级为原生 `create_arc`
+- 已适配打包态：`APP_DIR` 在 `sys.frozen` 为真时取 `os.path.dirname(sys.executable)`，因此 `data.json` 会读写于 exe 同目录；源码运行时为 `main.py` 所在目录
+- 前端资源 `ui/index.html` 会解压到 PyInstaller 的 `sys._MEIPASS/ui/index.html`，由 `main.py` 的 `_resource_dir()` 定位
 - `data.json` 不会被打进 exe，首次运行自动生成默认 9 个条目（含通用占位名 `订阅 ①` / `订阅 ②`）
 
 ## 界面说明（单一四层看板）
@@ -290,12 +295,16 @@ pyinstaller --noconfirm --onefile --windowed --name Dashboard quota_timer.py
 
 ```text
 .
-├─ quota_timer.py              # 主程序（单文件，标准库 + tkinter，可选 Pillow）
+├─ main.py                     # v2.0 入口：pywebview 窗口 / DWM Acrylic / Win32 拖拽缩放吸附 / JS API 桥接
+├─ backend.py                  # v2.0 后端服务：复用 quota_timer.py 的实时额度、活跃检测、峰谷规则与 data.json 读写
+├─ ui/
+│  └─ index.html               # 单文件 HTML/CSS/JS 液态玻璃前端（无外部资源）
+├─ quota_timer.py              # v1.2.0 经典 Tk 版主程序 + v2 复用的核心后端能力（依赖 tkinter，可选 Pillow）
 ├─ app.ico                     # 应用图标（运行时窗口 / 任务栏图标 + EXE 图标）
-├─ build.bat                   # Windows 一键打包脚本 → dist/Dashboard.exe（自动使用 app.ico）
-├─ requirements.txt            # 可选运行依赖（Pillow）
+├─ build.bat                   # Windows 一键打包脚本 → dist/Dashboard.exe（含 ui/index.html）
+├─ requirements.txt            # 运行依赖（pywebview；Pillow 可选）
 ├─ requirements-build.txt      # 打包依赖（requirements.txt + PyInstaller）
-├─ 启动.bat                    # 源码方式后台静默启动
+├─ 启动.bat                    # 源码方式后台静默启动（v2 main.py）
 ├─ LICENSE                     # MIT 开源协议（发布前填写作者名）
 ├─ README.md
 ├─ docs/

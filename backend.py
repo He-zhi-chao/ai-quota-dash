@@ -1,0 +1,983 @@
+# -*- coding: utf-8 -*-
+"""仪表盘 v2 后端服务。
+
+完整复用 quota_timer.py 中已验证的核心后端能力：
+  · 实时额度抓取（Codex / Antigravity / ZCode / Token Plan）
+  · DeepSeek / ZCode 峰谷 5 折规则
+  · Win32 ctypes 三态在线检测（offline / idle / working，进程名 + 窗口标题关键词）
+  · data.json 读写（100% 兼容 v1.2.0 已有数据）
+  · 多显示器工作区探测（MonitorFromPoint / GetMonitorInfoW，由 core 提供）
+
+本模块不创建任何 Tk 窗口，仅向 pywebview 前端（ui/index.html）提供线程安全的
+状态快照与配置读写接口。
+"""
+
+import copy
+import json
+import os
+import queue
+import threading
+import time
+from datetime import datetime
+
+import quota_timer as core
+
+
+def _clamp_int(value, lo, hi, default):
+    try:
+        n = int(round(float(value)))
+    except (TypeError, ValueError):
+        n = default
+    return max(lo, min(hi, n))
+
+
+def _safe_int(value, default=None):
+    try:
+        return int(round(float(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+class QuotaBackend:
+    """线程安全的后端状态机：数据 / 实时额度 / 活跃态 / 视图快照。"""
+
+    def __init__(self, data_path=None):
+        self.data_path = data_path or core.DATA_FILE
+        self._lock = threading.RLock()
+        self._init_state()
+
+    # ------------------------------------------------------------------
+    # 初始化 / 数据兼容
+    # ------------------------------------------------------------------
+    def _read_data_file(self):
+        try:
+            with open(self.data_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return data
+        except (OSError, ValueError):
+            pass
+        return {}
+
+    def _init_state(self):
+        self.data = self._read_data_file()
+        raw_items = self.data.get("items") or core.default_items()
+        try:
+            self.items, self._items_migrated = core.migrate_items(raw_items)
+        except Exception:
+            self.items = [core.clean_item(it) for it in raw_items if isinstance(it, dict)]
+            self._items_migrated = False
+
+        win = self.data.get("window")
+        win = win if isinstance(win, dict) else {}
+        self.card_x = _safe_int(win.get("x"))
+        self.card_y = _safe_int(win.get("y"))
+        self.win_w = _clamp_int(win.get("width", core.WIN_W),
+                                core.WIN_MIN_W, core.WIN_MAX_W, core.WIN_W)
+        self.win_h = _clamp_int(win.get("height", core.WIN_DEFAULT_H),
+                                core.WIN_MIN_H, core.WIN_MAX_H, core.WIN_DEFAULT_H)
+        self.collapsed = bool(win.get("collapsed", False))
+
+        edge0 = win.get("dock_edge", "none")
+        self.dock_edge = edge0 if edge0 in core.DOCK_EDGES else "none"
+        self.dock_auto_snap = bool(win.get("dock_auto_snap", True))
+        mode0 = win.get("dock_mode", core.DOCK_MODE_ISLAND)
+        self.dock_display_mode = (mode0 if mode0 in core.DOCK_DISPLAY_MODES
+                                  else core.DOCK_MODE_ISLAND)
+        self.dock_offset = max(0, _safe_int(win.get("dock_offset"), 0) or 0)
+        top0 = bool(win.get("topmost", False))
+        if self.dock_edge != "none":
+            self.user_topmost = bool(win.get("dock_prev_topmost", top0))
+        else:
+            self.user_topmost = top0
+
+        # 外观：与 v1.2.0 数据 100% 兼容；旧默认 82% 一次性迁移为新默认 93%
+        app_cfg = self.data.get("appearance")
+        app_cfg = app_cfg if isinstance(app_cfg, dict) else {}
+        mat0 = app_cfg.get("material", core.MATERIAL_DEFAULT)
+        self.material_mode = mat0 if mat0 in core.MATERIAL_MODES else core.MATERIAL_DEFAULT
+        op0 = _safe_int(app_cfg.get("glass_opacity", core.GLASS_OPACITY_DEFAULT),
+                        core.GLASS_OPACITY_DEFAULT)
+        if op0 is None:
+            op0 = core.GLASS_OPACITY_DEFAULT
+        ver0 = _safe_int(app_cfg.get("v", 1), 1) or 1
+        if ver0 < core.GLASS_APPEARANCE_VERSION and op0 == 82:
+            op0 = core.GLASS_OPACITY_DEFAULT
+        self.glass_opacity = _clamp_int(op0, core.GLASS_OPACITY_MIN,
+                                        core.GLASS_OPACITY_MAX, core.GLASS_OPACITY_DEFAULT)
+
+        # 实时额度缓存
+        self.live_data = {}
+        self.live_errors = {}
+        self.live_stale = {}
+        self.live_ok_time = {}
+        self.live_busy = False
+        self.live_queue = queue.Queue()
+        self.live_updated = None
+        self._live_updated_ts = None
+        self._live_refresh_pending = False
+        self._reset_refreshed = set()
+
+        # 活跃态缓存
+        self._activity = {name: "offline" for name in core.ACTIVITY_NAMES}
+        self._activity_detail = {}
+        self._activity_ts = 0.0
+        self._activity_busy = False
+        self.activity_queue = queue.Queue()
+
+    # ------------------------------------------------------------------
+    # 活跃态探测（Win32 ctypes，后台线程）
+    # ------------------------------------------------------------------
+    def activity_rules(self):
+        with self._lock:
+            return core.resolve_activity_rules(self.data.get("activity_rules"))
+
+    def _request_activity_locked(self, force=False):
+        if self._activity_busy and not force:
+            return False
+        if self._activity_busy:
+            return False
+        self._activity_busy = True
+        self._activity_ts = time.time()
+        rules = core.resolve_activity_rules(self.data.get("activity_rules"))
+
+        def worker():
+            try:
+                res = core.collect_activity(rules=rules)
+            except Exception as exc:
+                res = {name: {"state": "offline", "active": False, "age": None,
+                              "basis": "探测异常：%s" % exc, "detail": "探测异常"}
+                       for name in core.ACTIVITY_NAMES}
+            self.activity_queue.put(res)
+
+        threading.Thread(target=worker, daemon=True, name="qt-activity").start()
+        return True
+
+    def _drain_activity_locked(self):
+        latest = None
+        while True:
+            try:
+                latest = self.activity_queue.get_nowait()
+            except queue.Empty:
+                break
+        if latest is None:
+            return False
+        self._activity_busy = False
+        self._activity_detail = latest
+        for name in core.ACTIVITY_NAMES:
+            rec = latest.get(name) or {}
+            st = rec.get("state")
+            if st not in core.ACTIVITY_STATES:
+                st = "working" if rec.get("active") else "offline"
+            self._activity[name] = st
+        return True
+
+    def request_activity_now(self):
+        with self._lock:
+            self._activity_ts = 0.0
+            self._activity_busy = False
+            return self._request_activity_locked(force=True)
+
+    # ------------------------------------------------------------------
+    # 实时额度抓取（后台线程 + 重试，逻辑与 quota_timer.TimerApp 保持一致）
+    # ------------------------------------------------------------------
+    def _active_sources_locked(self):
+        out = []
+        for it in self.items:
+            if it.get("type") == "live":
+                src = it.get("source") or "bigmodel"
+                if src not in out:
+                    out.append(src)
+        return out
+
+    def _has_live_items_locked(self):
+        return any(it.get("type") == "live" for it in self.items)
+
+    def _live_worker(self, sources):
+        results, errors = {}, {}
+        for src in sources:
+            fetcher = core.LIVE_FETCHERS.get(src)
+            if fetcher is None:
+                errors[src] = "未知数据来源"
+                continue
+            for attempt in range(2):
+                try:
+                    results[src] = fetcher()
+                    break
+                except Exception as exc:
+                    msg = str(exc)[:80]
+                    if attempt == 0 and core.is_transient_error(msg):
+                        time.sleep(1.2)
+                        continue
+                    errors[src] = msg
+                    break
+        self.live_queue.put((results, errors))
+
+    def _request_live_locked(self):
+        if self.live_busy or not self._has_live_items_locked():
+            return False
+        self.live_busy = True
+        sources = self._active_sources_locked()
+        threading.Thread(target=self._live_worker, args=(sources,),
+                         daemon=True, name="qt-live").start()
+        return True
+
+    def request_live_now(self):
+        with self._lock:
+            return self._request_live_locked()
+
+    def _drain_live_locked(self):
+        got = False
+        while True:
+            try:
+                results, errors = self.live_queue.get_nowait()
+            except queue.Empty:
+                break
+            got = True
+            now = datetime.now()
+            self.live_busy = False
+            for src, data in results.items():
+                self.live_data[src] = data
+                self.live_errors[src] = None
+                self.live_stale[src] = False
+                self.live_ok_time[src] = now
+            for src, err in errors.items():
+                # 有旧数据时保留并标记「待更新」，避免偶发网络错误把额度清零
+                if self.live_data.get(src):
+                    self.live_errors[src] = None
+                    self.live_stale[src] = True
+                else:
+                    self.live_errors[src] = err
+            self.live_updated = now
+            self._live_updated_ts = time.time()
+        return got
+
+    def _check_reset_due_locked(self, now):
+        if self.live_busy or not self.live_data:
+            return
+        due = False
+        for src in self._active_sources_locked():
+            for entry in (self.live_data.get(src) or {}).values():
+                nxt = core.parse_reset(entry.get("next_reset"))
+                if nxt is None or nxt > now:
+                    continue
+                key = (src, entry.get("next_reset"))
+                if key not in self._reset_refreshed:
+                    self._reset_refreshed.add(key)
+                    due = True
+        if due:
+            self._request_live_locked()
+
+    def tick(self):
+        """由主循环周期调用：排空后台队列、触发周期刷新。返回是否有新数据到达。"""
+        changed = False
+        with self._lock:
+            changed |= self._drain_activity_locked()
+            changed |= self._drain_live_locked()
+            now_ts = time.time()
+            if not self._activity_busy and now_ts - self._activity_ts >= core.ACTIVITY_CACHE_SEC:
+                self._request_activity_locked()
+            if not self.live_busy and self._has_live_items_locked():
+                if (self._live_updated_ts is None or self._live_refresh_pending
+                        or now_ts - self._live_updated_ts >= core.LIVE_REFRESH_SEC):
+                    self._live_refresh_pending = False
+                    self._request_live_locked()
+            self._check_reset_due_locked(datetime.now())
+        return changed
+
+    # ------------------------------------------------------------------
+    # 额度计算（完整复用核心规则）
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _pct_text(ratio):
+        if not isinstance(ratio, (int, float)):
+            return "—"
+        return "%d%%" % round(max(0.0, min(1.0, float(ratio))) * 100)
+
+    def _live_parts(self, item, now):
+        """返回 (ok, ratio, 右上倒计时/文字, 左下重置文字, 右下剩余量, 颜色)；ok=None 读取中。"""
+        src = item.get("source") or "bigmodel"
+        if self.live_errors.get(src):
+            return (False, None, "获取失败", "", "", core.RED_TEXT)
+        entry = (self.live_data.get(src) or {}).get(item.get("match"))
+        if not entry:
+            return (None, None, "读取中", "", "", core.TEXT_DIM)
+        ratio = entry.get("ratio")
+        if not isinstance(ratio, (int, float)):
+            return (False, None, "获取失败", "", "", core.RED_TEXT)
+        ratio = max(0.0, min(1.0, float(ratio)))
+        detail = entry.get("detail") or ("剩余 %d%%" % round(ratio * 100))
+        col = core.status_text_color(ratio)
+        nxt = core.parse_reset(entry.get("next_reset"))
+        if nxt is not None:
+            sec = (nxt - now).total_seconds()
+            return (True, ratio, core.fmt_remaining(sec),
+                    "%s 重置" % core.fmt_day(nxt), detail, col)
+        return (True, ratio, detail, "滚动窗口", "", col)
+
+    def _is_token_plan_item(self, item):
+        if item.get("type") == "live" and (item.get("source") or "") == "bailian":
+            return True
+        return "token plan" in (item.get("name") or "").lower()
+
+    def _split_items(self):
+        """三大主力同心环分组 / 其余横向卡片 / 底部统一条形区（Token Plan 在上，deadline 在后）。"""
+        ring_groups = {k: [] for k in core.RING_ORDER}
+        token_rows, deadline_rows = [], []
+        other_cards, other_map = [], {}
+        for i, item in enumerate(self.items):
+            if item.get("type") == "deadline":
+                deadline_rows.append(i)
+                continue
+            key = core.activity_key_for(item, (item.get("group") or "").strip())
+            if key in ring_groups:
+                ring_groups[key].append(i)
+                continue
+            if self._is_token_plan_item(item):
+                token_rows.append(i)
+                continue
+            g = (item.get("group") or "").strip().lower()
+            if g and g in other_map:
+                other_cards[other_map[g]].append(i)
+            else:
+                if g:
+                    other_map[g] = len(other_cards)
+                other_cards.append([i])
+        return ring_groups, other_cards, token_rows + deadline_rows
+
+    @staticmethod
+    def _is_short_quota_item(item):
+        name = item.get("name") or ""
+        if "5小时" in name or "5 小时" in name:
+            return True
+        match = item.get("match") if item.get("type") == "live" else ""
+        return match in ("primary", "3/5", "5h")
+
+    def _ring_items(self, indices):
+        short = long_ = None
+        for i in indices:
+            it = self.items[i]
+            if self._is_short_quota_item(it):
+                if short is None:
+                    short = it
+            elif long_ is None:
+                long_ = it
+        return short, long_
+
+    def _ring_is_monthly(self, item):
+        if item.get("type") == "live":
+            if item.get("match") == "6/1":
+                return True
+            if "月" in core.live_match_label(item.get("source"), item.get("match")):
+                return True
+        return "月" in (item.get("name") or "")
+
+    def _ring_slot(self, item, now):
+        if item is None:
+            return None
+        if item.get("type") == "live":
+            ok, ratio, right, extra, detail, col = self._live_parts(item, now)
+            src = item.get("source") or "bigmodel"
+            entry = (self.live_data.get(src) or {}).get(item.get("match"))
+            when = core.parse_reset(entry.get("next_reset")) if entry else None
+            rem = (when - now).total_seconds() if when is not None else None
+            return {"ok": ok, "ratio": ratio, "remaining": rem, "when": when,
+                    "right": right, "extra": extra, "detail": detail, "col": col,
+                    "stale": bool(self.live_stale.get(src))}
+        st = core.item_status(item, now)
+        if st is None:
+            return {"ok": False, "ratio": None, "remaining": None, "when": None,
+                    "right": "待设置", "extra": "", "detail": "", "col": core.RED,
+                    "stale": False}
+        return {"ok": True, "ratio": st["ratio"], "remaining": st["remaining"],
+                "when": st["next"], "right": core.fmt_remaining(st["remaining"]),
+                "extra": st["label"], "detail": "",
+                "col": core.status_color(st["ratio"], st["remaining"]), "stale": False}
+
+    def _outer_text(self, slot):
+        if slot is None:
+            return "—"
+        if slot["ok"] is None:
+            return "读取中"
+        if not slot["ok"]:
+            return "获取失败"
+        if slot["when"] is not None and slot["remaining"] is not None:
+            rem = max(0.0, slot["remaining"])
+            if rem >= 3600:
+                return "%02d:%02d" % (int(rem // 3600), int((rem % 3600) // 60))
+            return "%02d:%02d" % (int(rem // 60), int(rem % 60))
+        detail = (slot.get("detail") or "").strip()
+        right = (slot.get("right") or "").strip()
+        for text in (detail, right):
+            if text and "/" in text:
+                return text.replace(" ", "")
+        ratio = slot.get("ratio")
+        if isinstance(ratio, (int, float)) and ratio >= 0.999:
+            return "满额"
+        if right and right not in ("读取中", "获取失败"):
+            return right.replace(" ", "")
+        return detail or self._pct_text(ratio)
+
+    def _inner_text(self, slot):
+        if slot is None:
+            return "—"
+        if slot["ok"] is None:
+            return "读取中"
+        if not slot["ok"]:
+            return "获取失败"
+        if slot["when"] is not None and slot["remaining"] is not None:
+            rem = max(0.0, slot["remaining"])
+            if rem >= 86400:
+                return "%d天%02dh" % (int(rem // 86400), int((rem % 86400) // 3600))
+            if rem >= 3600:
+                return "%dh%02dm" % (int(rem // 3600), int((rem % 3600) // 60))
+            return "%02d:%02d" % (int(rem // 60), int(rem % 60))
+        detail = (slot.get("detail") or "").strip()
+        if detail:
+            return detail.replace(" ", "")
+        right = (slot.get("right") or "").strip()
+        if right and right not in ("读取中", "获取失败"):
+            return right.replace(" ", "")
+        return self._pct_text(slot.get("ratio"))
+
+    def _tool_outer_ratio(self, key, ring_groups, now):
+        indices = ring_groups.get(key) or []
+        if not indices:
+            return None
+        short, _long = self._ring_items(indices)
+        if short is None:
+            return None
+        slot = self._ring_slot(short, now)
+        ratio = slot.get("ratio") if slot else None
+        if isinstance(ratio, (int, float)):
+            return max(0.0, min(1.0, float(ratio)))
+        return None
+
+    def _row_parts(self, item, now):
+        if item.get("type") == "live":
+            ok, ratio, right, extra, detail, col = self._live_parts(item, now)
+            if ok is None:
+                return (False, None, "读取中", "", core.TEXT_DIM)
+            if not ok:
+                return (False, None, "获取失败", "", core.RED)
+            left = " · ".join(p for p in (detail, extra) if p)
+            return (True, ratio, right, left, col)
+        st = core.item_status(item, now)
+        if st is None:
+            return (False, None, "待设置", "", core.RED)
+        ratio, rem = st["ratio"], st["remaining"]
+        col = core.status_text_color(ratio, rem)
+        return (True, ratio, core.fmt_remaining(st["remaining"]), st["label"], col)
+
+    @staticmethod
+    def _sub_label(item):
+        name = (item.get("name") or "未命名").strip()
+        g = (item.get("group") or "").strip()
+        if g and name.lower().startswith(g.lower()):
+            rest = name[len(g):].lstrip(" ·-—")
+            if rest:
+                name = rest
+        if len(name) > 13:
+            name = name[:12] + "…"
+        return name
+
+    def _bar_info(self, item, now):
+        brand = item.get("color") or core.PALETTE[0]
+        if item.get("type") == "deadline":
+            st = core.item_status(item, now)
+            if st is None:
+                return {"ok": False, "remaining": None, "when": None, "kind": "deadline",
+                        "quota": "", "quota_col": core.TEXT_DIM, "stale": False,
+                        "extra": "", "col": brand, "error": "待设置"}
+            return {"ok": True, "remaining": st["remaining"], "when": st["next"],
+                    "kind": "deadline", "quota": "", "quota_col": core.TEXT_DIM,
+                    "stale": False, "extra": "", "col": brand, "error": ""}
+        if item.get("type") == "live":
+            src = item.get("source") or "bigmodel"
+            ok, ratio, rtext, extra, detail, _col = self._live_parts(item, now)
+            entry = (self.live_data.get(src) or {}).get(item.get("match"))
+            when = core.parse_reset(entry.get("next_reset")) if entry else None
+            rem = (when - now).total_seconds() if when is not None else None
+            stale = bool(self.live_stale.get(src))
+            if ok is None:
+                return {"ok": None, "remaining": None, "when": None, "kind": "live",
+                        "quota": "读取中", "quota_col": core.TEXT_DIM, "stale": False,
+                        "extra": "", "col": brand, "error": ""}
+            if not ok:
+                return {"ok": False, "remaining": None, "when": None, "kind": "live",
+                        "quota": "获取失败", "quota_col": core.RED_TEXT, "stale": False,
+                        "extra": "", "col": brand, "error": ""}
+            quota_txt = detail or (rtext if when is None else "")
+            return {"ok": True, "remaining": rem, "when": when, "kind": "live",
+                    "quota": quota_txt, "quota_col": core.status_text_color(ratio),
+                    "stale": stale, "extra": extra or (rtext if when is None else ""),
+                    "col": brand, "error": ""}
+        st = core.item_status(item, now)
+        if st is None:
+            return {"ok": False, "remaining": None, "when": None, "kind": "cycle",
+                    "quota": "", "quota_col": core.TEXT_DIM, "stale": False,
+                    "extra": "", "col": brand, "error": "待设置"}
+        return {"ok": True, "remaining": st["remaining"], "when": st["next"],
+                "kind": "cycle", "quota": "", "quota_col": core.TEXT_DIM,
+                "stale": False, "extra": "", "col": brand, "error": ""}
+
+    def _bar_days_text(self, info):
+        when = info.get("when")
+        kind = info.get("kind")
+        if when is not None:
+            if kind == "deadline":
+                target = when.strftime("%Y-%m-%d")
+            else:
+                target = when.strftime("%m-%d") + " 重置"
+        else:
+            target = (info.get("extra") or "").strip() or "—"
+        rem = info.get("remaining")
+        if rem is None:
+            return target
+        if rem <= 0:
+            return ("已到期 · %s" % target) if kind == "deadline" else ("已过期 · %s" % target)
+        return "%d天 · %s" % (int(rem // 86400), target)
+
+    def _peek_token_summary(self, now):
+        item = None
+        for it in self.items:
+            if it.get("type") != "deadline" and self._is_token_plan_item(it):
+                item = it
+                break
+        if item is None:
+            return "—", core.TEXT_DIM, None, core.BAR_TRACK
+        info = self._bar_info(item, now)
+        ratio = None
+        if info.get("ok") is True:
+            if item.get("type") == "live":
+                ok, r, _right, _extra, _detail, _col = self._live_parts(item, now)
+                if ok and isinstance(r, (int, float)):
+                    ratio = max(0.0, min(1.0, float(r)))
+            else:
+                st = core.item_status(item, now)
+                if st is not None:
+                    ratio = max(0.0, min(1.0, float(st["ratio"])))
+        if ratio is None:
+            if info.get("ok") is None:
+                return "…", core.TEXT_DIM, None, core.BAR_TRACK
+            if info.get("ok") is False:
+                return "—", core.RED_TEXT, None, core.RED
+            return "—", core.TEXT_DIM, None, core.BAR_TRACK
+        # 顶边灵动岛 Token Plan 微光条统一为清透亮青蓝，与主界面 30 天进度条 / 订阅微光条同色系
+        return ("%d%%" % round(ratio * 100), core.status_text_color(ratio),
+                ratio, getattr(core, "SAFE_BAR", "#3cb8f5"))
+
+    def _peek_deadline_summaries(self, now):
+        out = []
+        for it in self.items:
+            if it.get("type") != "deadline":
+                continue
+            info = self._bar_info(it, now)
+            dot = info.get("col") or it.get("color") or core.PALETTE[0]
+            rem = info.get("remaining")
+            if info.get("ok") is True and isinstance(rem, (int, float)):
+                rem = max(0.0, float(rem))
+                days = int(rem // 86400)
+                text = "%dd" % days
+                text_col = core.days_text_color(rem)
+                bar_ratio = 0.0 if rem <= 0 else min(1.0, (rem / 86400.0) / 30.0)
+                bar_col = core.days_bar_color(rem)
+            else:
+                text = "—"
+                err = info.get("error") or ""
+                text_col = (core.RED_TEXT if (info.get("ok") is False and err and err != "待设置")
+                            else core.TEXT_DIM)
+                bar_ratio = 0.0
+                bar_col = core.RED if text_col == core.RED_TEXT else core.BAR_TRACK
+            out.append({"text": text, "text_col": text_col, "dot": dot,
+                        "bar_ratio": bar_ratio, "bar_col": bar_col})
+        return out
+
+    # ------------------------------------------------------------------
+    # 状态快照（供前端渲染）
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _mix_hl(color_hex, t=0.25):
+        try:
+            r, g, b = core._mix_white(color_hex, t)
+            return "#%02x%02x%02x" % (r, g, b)
+        except Exception:
+            return color_hex
+
+    def snapshot(self, now=None):
+        with self._lock:
+            now = now or datetime.now()
+            states = {}
+            activity = {}
+            for name in core.ACTIVITY_NAMES:
+                st = self._activity.get(name, "offline")
+                if st not in core.ACTIVITY_STATES:
+                    st = "offline"
+                states[name] = st
+                rec = self._activity_detail.get(name) or {}
+                activity[name] = {
+                    "state": st,
+                    "detail": rec.get("detail") or "",
+                    "basis": rec.get("basis") or "",
+                    "age": rec.get("age"),
+                }
+            _dsh_peak, dsh_badge, dsh_col, dsh_tip = core.deepseek_peak_state(now)
+            glm_peak, glm_tip, glm_col = core.glm_peak_state(now)
+            ring_groups, other_cards, bar_indices = self._split_items()
+
+            # ① 三大主力双同心环
+            rings = []
+            for key in core.RING_ORDER:
+                indices = ring_groups.get(key) or []
+                if not indices:
+                    continue
+                short, long_ = self._ring_items(indices)
+                short_slot = self._ring_slot(short, now) if short is not None else None
+                long_slot = self._ring_slot(long_, now) if long_ is not None else None
+                outer_ratio = short_slot["ratio"] if short_slot else None
+                inner_ratio = long_slot["ratio"] if long_slot else None
+                outer_col = (core.status_color(outer_ratio) if outer_ratio is not None
+                             else core.TEXT_DIM)
+                inner_col = (core.status_color(inner_ratio) if inner_ratio is not None
+                             else core.TEXT_DIM)
+                outer_txt = (core.status_text_color(outer_ratio) if outer_ratio is not None
+                             else core.TEXT_DIM)
+                inner_txt = (core.status_text_color(inner_ratio) if inner_ratio is not None
+                             else core.TEXT_DIM)
+                first = self.items[indices[0]]
+                dot = first.get("color") or core.PALETTE[indices[0] % len(core.PALETTE)]
+                ilabel = ("月" if (long_ is not None and self._ring_is_monthly(long_))
+                          else "周")
+                working = False
+                for i in indices:
+                    it = self.items[i]
+                    act_key = core.activity_key_for(it, (it.get("group") or "").strip())
+                    if act_key and states.get(act_key) == "working":
+                        working = True
+                        break
+                rings.append({
+                    "key": key,
+                    "state": states.get(key, "offline"),
+                    "working": working,
+                    "indices": list(indices),
+                    "first_index": indices[0],
+                    "dot": dot,
+                    "outer": {
+                        "ratio": outer_ratio,
+                        "pct": self._pct_text(outer_ratio),
+                        "pct_col": outer_txt,
+                        "arc_col": outer_col,
+                        "hl_col": self._mix_hl(outer_col, 0.25),
+                        "num": self._outer_text(short_slot),
+                        "label": "5h",
+                        "text_col": outer_txt,
+                    },
+                    "inner": {
+                        "ratio": inner_ratio,
+                        "pct": self._pct_text(inner_ratio),
+                        "pct_col": core.dim_brightness(inner_txt, 0.88),
+                        "arc_col": inner_col,
+                        "hl_col": self._mix_hl(inner_col, 0.25),
+                        "num": self._inner_text(long_slot),
+                        "label": ilabel,
+                        "text_col": inner_txt,
+                    },
+                    "badge": ({"text": ("高峰" if glm_peak else "5折"),
+                               "col": glm_col, "tip": glm_tip,
+                               "peak": bool(glm_peak)} if key == "ZCode" else None),
+                })
+
+            # ② 其余横向卡片（默认数据为空，保持与 v1 一致的兜底渲染数据）
+            others = []
+            for indices in other_cards:
+                if len(indices) == 1:
+                    idx = indices[0]
+                    item = self.items[idx]
+                    dot = item.get("color") or core.PALETTE[idx % len(core.PALETTE)]
+                    name = item.get("name") or "未命名"
+                    if len(name) > 14:
+                        name = name[:13] + "…"
+                    if item.get("type") == "live":
+                        ok, ratio, right, extra, detail, col = self._live_parts(item, now)
+                        src = item.get("source") or "bigmodel"
+                        stale = bool(ok) and bool(self.live_stale.get(src))
+                        bottom = detail
+                        if stale:
+                            bottom = (bottom + " · 待更新") if bottom else "待更新"
+                        if ok is None:
+                            right, col = "读取中", core.TEXT_DIM
+                        elif not ok:
+                            right, col, bottom = "获取失败", core.RED_TEXT, ""
+                        others.append({
+                            "kind": "single", "index": idx, "name": name, "dot": dot,
+                            "ok": ok, "ratio": ratio, "right": right,
+                            "bottom_left": extra, "bottom_right": bottom,
+                            "col": col, "stale": stale,
+                            "bottom_right_col": core.YELLOW if stale else core.TEXT_DIM,
+                        })
+                    else:
+                        st = core.item_status(item, now)
+                        if st is None:
+                            others.append({
+                                "kind": "single", "index": idx, "name": name, "dot": dot,
+                                "ok": False, "ratio": None, "right": "待设置",
+                                "bottom_left": "点击卡片设置周期 / 到期时间",
+                                "bottom_right": "", "col": core.RED, "stale": False,
+                                "bottom_right_col": core.TEXT_DIM,
+                            })
+                        else:
+                            ratio = st["ratio"]
+                            col = core.status_text_color(ratio, st["remaining"])
+                            others.append({
+                                "kind": "single", "index": idx, "name": name, "dot": dot,
+                                "ok": True, "ratio": ratio,
+                                "right": core.fmt_remaining(st["remaining"]),
+                                "bottom_left": st["label"],
+                                "bottom_right": "剩余 %d%%" % round(ratio * 100),
+                                "col": col, "stale": False,
+                                "bottom_right_col": core.TEXT_DIM,
+                            })
+                else:
+                    first = self.items[indices[0]]
+                    dot = first.get("color") or core.PALETTE[indices[0] % len(core.PALETTE)]
+                    rows = []
+                    for idx in indices:
+                        item = self.items[idx]
+                        ok, ratio, right, extra, col = self._row_parts(item, now)
+                        src = item.get("source") or "bigmodel"
+                        stale = bool(item.get("type") == "live" and ok
+                                     and self.live_stale.get(src))
+                        rows.append({
+                            "index": idx, "label": self._sub_label(item),
+                            "ok": ok, "ratio": ratio, "right": right,
+                            "extra": extra, "col": col, "stale": stale,
+                        })
+                    others.append({
+                        "kind": "group",
+                        "name": (first.get("group") or "").strip() or "编组",
+                        "dot": dot, "indices": list(indices), "rows": rows,
+                    })
+
+            # ③ 底部统一条形区：Token Plan 在上，订阅到期在后
+            bars = []
+            for idx in bar_indices:
+                item = self.items[idx]
+                info = self._bar_info(item, now)
+                rows = core.bar_rows_for(info.get("remaining"))
+                bar_h, bar_gap = core.bar_row_metrics(len(rows))
+                dot = info.get("col") or core.PALETTE[idx % len(core.PALETTE)]
+                name = item.get("name") or "未命名"
+                if len(name) > 14:
+                    name = name[:13] + "…"
+                days_col = core.days_text_color(info.get("remaining"))
+                right_txt = self._bar_days_text(info)
+                if info.get("ok") is None:
+                    right_txt, days_col = "—", core.TEXT_DIM
+                elif info.get("ok") is False and info.get("error"):
+                    right_txt, days_col = info["error"], core.RED_TEXT
+                suffix = ""
+                if right_txt.endswith(" 重置"):
+                    right_txt = right_txt[:-3]
+                    suffix = "重置"
+                bar_col = core.days_bar_color(info.get("remaining"))
+                if info.get("ok") is None:
+                    bar_col = core.TEXT_DIM
+                elif info.get("ok") is False:
+                    bar_col = core.RED
+                bars.append({
+                    "index": idx, "name": name, "dot": dot,
+                    "kind": info.get("kind") or "",
+                    "is_token": self._is_token_plan_item(item),
+                    "quota": info.get("quota") or "",
+                    "quota_col": info.get("quota_col") or core.TEXT_DIM,
+                    "stale": bool(info.get("stale")),
+                    "days_main": right_txt, "days_suffix": suffix,
+                    "days_col": days_col,
+                    "rows": [round(max(0.0, min(1.0, float(r))), 4) for r in rows],
+                    "bar_h": int(bar_h), "bar_gap": int(bar_gap),
+                    "bar_col": bar_col,
+                })
+
+            # ④ 吸附预览条（灵动岛 / 侧边 HUD / 探头）数据
+            peek_rings = {}
+            for key in core.RING_ORDER:
+                ratio = self._tool_outer_ratio(key, ring_groups, now)
+                col = core.status_color(ratio) if ratio is not None else None
+                peek_rings[key] = {
+                    "ratio": ratio,
+                    "col": col or core.RING_TRACK,
+                    "hl_col": self._mix_hl(col, 0.25) if col else core.RING_TRACK,
+                    "working": states.get(key) == "working",
+                }
+            token_txt, token_col, token_ratio, token_bar_col = self._peek_token_summary(now)
+            deadlines = self._peek_deadline_summaries(now)
+
+            return {
+                "ok": True,
+                "now": now.isoformat(timespec="seconds"),
+                "activity": {
+                    "states": states,
+                    "detail": activity,
+                    "dsh": {"badge": dsh_badge, "col": dsh_col, "tip": dsh_tip},
+                    "zcode": {"badge": "高峰" if glm_peak else "5折",
+                              "col": glm_col, "tip": glm_tip, "peak": bool(glm_peak)},
+                },
+                "rings": rings,
+                "others": others,
+                "bars": bars,
+                "peek": {
+                    "states": states,
+                    "rings": peek_rings,
+                    "dsh_badge": dsh_badge,
+                    "dsh_col": dsh_col,
+                    "dsh_tip": dsh_tip,
+                    "token": {"txt": token_txt, "col": token_col,
+                              "ratio": token_ratio, "bar_col": token_bar_col},
+                    "deadlines": deadlines,
+                },
+                "live": {
+                    "updated": self.live_updated.isoformat(timespec="seconds")
+                    if self.live_updated else None,
+                    "errors": {k: v for k, v in self.live_errors.items() if v},
+                    "stale": [k for k, v in self.live_stale.items() if v],
+                },
+            }
+
+    # ------------------------------------------------------------------
+    # 设置读写 / 持久化
+    # ------------------------------------------------------------------
+    def topmost_effective(self):
+        return True if self.dock_edge in core.DOCK_EDGES else bool(self.user_topmost)
+
+    def get_settings(self):
+        with self._lock:
+            return {
+                "appearance": {
+                    "material": self.material_mode,
+                    "glass_opacity": int(self.glass_opacity),
+                },
+                "dock": {
+                    "edge": self.dock_edge,
+                    "auto_snap": bool(self.dock_auto_snap),
+                    "mode": self.dock_display_mode,
+                    "topmost": bool(self.user_topmost),
+                },
+                "activity_rules": self.activity_rules(),
+                "items": copy.deepcopy(self.items),
+                "sources": [
+                    {"key": src, "label": info.get("label") or src,
+                     "matches": [{"key": mk, "label": ml}
+                                 for mk, ml in (info.get("matches") or [])]}
+                    for src, info in core.LIVE_SOURCES.items()
+                ],
+                "palette": list(core.PALETTE),
+                "units": list(core.UNITS),
+                "activity_names": list(core.ACTIVITY_NAMES),
+                "materials": list(core.MATERIAL_MODES),
+            }
+
+    def preview_appearance(self, material=None, glass_opacity=None):
+        """实时预览外观（不落盘）：返回 (changed, material, opacity)。"""
+        changed = False
+        with self._lock:
+            if material in core.MATERIAL_MODES and material != self.material_mode:
+                self.material_mode = material
+                changed = True
+            if glass_opacity is not None:
+                op = _clamp_int(glass_opacity, core.GLASS_OPACITY_MIN,
+                                core.GLASS_OPACITY_MAX, self.glass_opacity)
+                if op != self.glass_opacity:
+                    self.glass_opacity = op
+                    changed = True
+            return changed, self.material_mode, int(self.glass_opacity)
+
+    def update_settings(self, payload):
+        """应用设置弹窗保存：appearance / dock / activity_rules / items，并持久化 data.json。"""
+        if not isinstance(payload, dict):
+            return
+        with self._lock:
+            app = payload.get("appearance")
+            if isinstance(app, dict):
+                mat = app.get("material")
+                if mat in core.MATERIAL_MODES:
+                    self.material_mode = mat
+                if "glass_opacity" in app:
+                    self.glass_opacity = _clamp_int(
+                        app.get("glass_opacity"), core.GLASS_OPACITY_MIN,
+                        core.GLASS_OPACITY_MAX, self.glass_opacity)
+            dock = payload.get("dock")
+            if isinstance(dock, dict):
+                edge = dock.get("edge")
+                if edge == "none" or edge in core.DOCK_EDGES:
+                    self.dock_edge = edge
+                if "auto_snap" in dock:
+                    self.dock_auto_snap = bool(dock.get("auto_snap"))
+                mode = dock.get("mode")
+                if mode in core.DOCK_DISPLAY_MODES:
+                    self.dock_display_mode = mode
+                if "topmost" in dock:
+                    self.user_topmost = bool(dock.get("topmost"))
+            rules = payload.get("activity_rules")
+            if isinstance(rules, dict):
+                out = {}
+                for name in core.ACTIVITY_NAMES:
+                    src = rules.get(name)
+                    src = src if isinstance(src, dict) else {}
+                    out[name] = {
+                        "process_names": str(src.get("process_names", "") or "").strip(),
+                        "window_keywords": str(src.get("window_keywords", "") or "").strip(),
+                    }
+                self.data["activity_rules"] = out
+                self._activity_ts = 0.0
+            items = payload.get("items")
+            if isinstance(items, list):
+                cleaned = []
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    try:
+                        cleaned.append(core.clean_item(copy.deepcopy(it)))
+                    except Exception:
+                        continue
+                self.items = cleaned
+                # 条目变化后立刻触发一次实时额度刷新（即使当前有请求在途，完成后也会立即再刷）
+                self._live_refresh_pending = True
+            self.persist_locked()
+
+    def persist(self):
+        with self._lock:
+            self.persist_locked()
+
+    def persist_locked(self):
+        self.data["items"] = self.items
+        win = self.data.get("window")
+        win = win if isinstance(win, dict) else {}
+        self.data["window"] = win
+        if self.card_x is not None:
+            win["x"] = int(self.card_x)
+        if self.card_y is not None:
+            win["y"] = int(self.card_y)
+        win["width"] = int(self.win_w)
+        win["height"] = int(self.win_h)
+        win["collapsed"] = bool(self.collapsed)
+        win["topmost"] = bool(self.topmost_effective())
+        win["dock_edge"] = self.dock_edge if self.dock_edge in core.DOCK_EDGES else "none"
+        win["dock_offset"] = int(self.dock_offset)
+        win["dock_auto_snap"] = bool(self.dock_auto_snap)
+        win["dock_mode"] = self.dock_display_mode
+        if self.dock_edge in core.DOCK_EDGES:
+            win["dock_prev_topmost"] = bool(self.user_topmost)
+        else:
+            win.pop("dock_prev_topmost", None)
+        win.pop("view", None)
+        self.data["appearance"] = {
+            "material": self.material_mode,
+            "glass_opacity": int(self.glass_opacity),
+            "v": core.GLASS_APPEARANCE_VERSION,
+        }
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(self.data_path)), exist_ok=True)
+            with open(self.data_path, "w", encoding="utf-8") as f:
+                json.dump(self.data, f, ensure_ascii=False, indent=2)
+        except OSError:
+            pass

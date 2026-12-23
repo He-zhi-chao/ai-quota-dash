@@ -2,7 +2,7 @@
 cd /d "%~dp0"
 where pythonw >nul 2>nul
 if %errorlevel%==0 (
-    start "" pythonw "%~dp0quota_timer.py"
+    start "" pythonw "%~dp0main.py"
 ) else (
-    start "" python "%~dp0quota_timer.py"
+    start "" python "%~dp0main.py"
 )

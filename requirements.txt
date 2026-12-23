@@ -1,3 +1,4 @@
-# 主体零第三方依赖：仅使用 Python 标准库 + tkinter
-# 唯一可选依赖：Pillow（用于同心环 4× 超采样抗锯齿；未安装时自动降级为原生 create_arc）
+# v2.0 桌面液态玻璃前端：pywebview（Windows 原生 WebView2 渲染 + JS API 桥接）
+pywebview>=5.0
+# 可选依赖：Pillow（现有后端 / 经典 Tk 版同心环光学层使用；缺失时自动降级）
 Pillow>=9.0
