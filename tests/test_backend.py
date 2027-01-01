@@ -233,6 +233,8 @@ class TestBackend(unittest.TestCase):
                 self.assertEqual(tag["ring_sub"], "剩余")
                 self.assertEqual(tag["ring_foot_k"], "到期")
                 self.assertEqual(tag["ring_foot_v"], "2027-01-31")
+                self.assertEqual(tag["ring_foot_top_k"], "")
+                self.assertEqual(tag["ring_foot_top_v"], "")
 
                 self.assertEqual(snap2["peek"]["token"]["ring_col"], core.status_color(0.72))
                 self.assertFalse(snap2["peek"]["token"]["error"])
@@ -263,6 +265,9 @@ class TestBackend(unittest.TestCase):
                 snap_tok_due = be.snapshot(now=now)
                 tok_due = {b["name"]: b for b in snap_tok_due["bars"]}["Token Plan"]
                 self.assertEqual(tok_due["ring_foot_k"], "到期")
+                self.assertEqual(tok_due["ring_foot_v"], "2027-01-28")
+                self.assertEqual(tok_due["ring_foot_top_k"], "剩余")
+                self.assertEqual(tok_due["ring_foot_top_v"], "27天")
                 self.assertEqual(tok_due["days_suffix"], "到期")
                 self.assertNotIn("重置", tok_due["days_main"])
 

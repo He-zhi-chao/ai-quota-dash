@@ -21,6 +21,12 @@ Windows 桌面悬浮看板（窗口标题与标题栏均为「仪表盘」），
 
 ## 更新说明
 
+### v2.2.1
+
+- **展开版 `Token Plan` 底部两行对齐**：有明确到期时间时，底部统一显示「`剩余 XX天` + `到期 YYYY-MM-DD`」，与另外两张订阅卡片顶部圆环齐平、底部基线对齐
+- **灵动岛与侧边 HUD 三组渐隐分隔线**：在「左 3 主力 / 中 4 伴随 / 右 3 订阅」之间增加两头渐隐的冰蓝微光渐变线，分区层次更清晰
+- **更紧凑的体量与外框层次**：顶部灵动岛收紧至 `54px`、侧边 HUD 收紧至 `60px`（默认高 `446px`）；外露边叠加三层内倒角与两端端帽微光/细亮条（任一智能体处于 `working` 态时过渡为翡翠绿）
+
 ### v2.2.0
 
 - **统一极简圆环瓷砖网格与柔和翡翠绿视觉**：主界面三排全部统一为圆环瓷砖（主力双/单同心环 + 订阅 30 天同心多环 + `DSH / Gemini / TRAE / Claude` 58px 紧凑状态环小瓷砖）；绿色系收敛为柔和翡翠绿 `#2fd17e`，有效进度弧叠加两层同色 `drop-shadow` 光学微光，报错卡片增加暗红边框、顶部淡红内光与右上角一键重试按钮
@@ -486,8 +492,8 @@ python cli.py --json launch
 2. 发布新版本时打 tag 并推送，GitHub Actions 会自动在 Windows 环境用 PyInstaller 打包，并把 `dist/Dashboard.exe` 附加到对应的 GitHub Release：
 
    ```bash
-   git tag v2.2.0
-   git push origin v2.2.0
+   git tag v2.2.1
+   git push origin v2.2.1
    ```
 
    也可以在仓库 **Actions → Build Windows EXE → Run workflow** 手动触发构建，在 workflow artifacts 中下载 exe。

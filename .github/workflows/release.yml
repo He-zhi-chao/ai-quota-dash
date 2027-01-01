@@ -30,7 +30,7 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
-      - name: Build single-file EXE (slimmed v2.2.0 pywebview + ui)
+      - name: Build single-file EXE (slimmed v2.2.1 pywebview + ui)
         shell: pwsh
         run: |
           $excludes = @(

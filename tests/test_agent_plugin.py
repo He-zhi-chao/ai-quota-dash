@@ -50,7 +50,7 @@ class TestAgentPlugin(unittest.TestCase):
             cp = json.load(f)
         self.assertEqual(cp["name"], "ai-quota-dashboard")
         import mcp_server
-        self.assertEqual(pj["version"], "2.2.0")
+        self.assertEqual(pj["version"], "2.2.1")
         self.assertEqual(cp["version"], pj["version"])
         self.assertEqual(mcp_server.SERVER_VERSION, pj["version"])
         self.assertTrue(os.path.isfile(os.path.join(REPO_ROOT, "安装插件.bat")))

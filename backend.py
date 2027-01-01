@@ -968,6 +968,9 @@ class QuotaBackend:
                     st_bar = core.item_status(item, now)
                     if st_bar is not None and rem_val is None:
                         rem_val = st_bar["remaining"]
+                ring_foot_top_k = ""
+                ring_foot_top_v = ""
+                ring_foot_top_col = ""
                 if kind == "live":
                     ring_ratio = (round(live_ratio, 4)
                                   if isinstance(live_ratio, (int, float)) else None)
@@ -995,10 +998,26 @@ class QuotaBackend:
                         else:
                             ring_sub = "余量"
                     if when is not None:
-                        ring_foot_k = "到期" if is_token else "重置"
-                        ring_foot_v = (("%d天 · %s" % (int(rem_val // 86400), when.strftime("%m-%d")))
-                                       if (rem_val is not None and rem_val >= 86400)
-                                       else when.strftime("%m-%d %H:%M"))
+                        if is_token:
+                            ring_foot_k = "到期"
+                            ring_foot_v = when.strftime("%Y-%m-%d")
+                            ring_foot_top_k = "剩余"
+                            ring_foot_top_col = days_col
+                            if rem_val is not None and rem_val <= 0:
+                                ring_foot_top_v = "已到期"
+                            elif rem_val is not None and rem_val >= 86400:
+                                ring_foot_top_v = "%d天" % int(rem_val // 86400)
+                            elif rem_val is not None and rem_val >= 3600:
+                                ring_foot_top_v = "%dh" % int(rem_val // 3600)
+                            elif rem_val is not None:
+                                ring_foot_top_v = "%dm" % max(1, int(rem_val // 60))
+                            else:
+                                ring_foot_top_v = ""
+                        else:
+                            ring_foot_k = "重置"
+                            ring_foot_v = (("%d天 · %s" % (int(rem_val // 86400), when.strftime("%m-%d")))
+                                           if (rem_val is not None and rem_val >= 86400)
+                                           else when.strftime("%m-%d %H:%M"))
                     else:
                         ring_foot_k = "窗口"
                         ring_foot_v = info.get("extra") or "滚动"
@@ -1032,7 +1051,10 @@ class QuotaBackend:
                     else:
                         ring_sub = "剩余" if ok_val is True else "待设置"
                         ring_foot_k = "到期" if is_token else "重置"
-                        ring_foot_v = when.strftime("%m-%d") if when is not None else "待设置"
+                        if when is not None:
+                            ring_foot_v = when.strftime("%Y-%m-%d" if is_token else "%m-%d")
+                        else:
+                            ring_foot_v = "待设置"
                 bars.append({
                     "index": idx, "name": name, "dot": dot,
                     "kind": kind,
@@ -1054,6 +1076,9 @@ class QuotaBackend:
                     "ring_sub": ring_sub,
                     "ring_foot_k": ring_foot_k,
                     "ring_foot_v": ring_foot_v,
+                    "ring_foot_top_k": ring_foot_top_k,
+                    "ring_foot_top_v": ring_foot_top_v,
+                    "ring_foot_top_col": ring_foot_top_col,
                 })
 
             ring_by_key = {r["key"]: r for r in rings}

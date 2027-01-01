@@ -122,21 +122,36 @@ body.mode-matte.stage-peek #app::before,
 body.mode-matte.stage-peek #app::after{display:block;}
 body.edge-top.stage-peek #app{
   box-shadow:
-    inset 0 -1px 0 rgba(220,238,255,.15),
-    inset 1px 0 0 rgba(220,238,255,.07),
-    inset -1px 0 0 rgba(220,238,255,.07);
+    inset 0 -1px 0 rgba(226,240,255,.18),
+    inset 1px 0 0 rgba(220,236,255,.12),
+    inset -1px 0 0 rgba(220,236,255,.12),
+    inset 0 -2px 0 rgba(0,0,0,.40),
+    inset 2px 0 0 rgba(0,0,0,.34),
+    inset -2px 0 0 rgba(0,0,0,.34),
+    inset 3px 0 9px -4px rgba(190,220,255,.14),
+    inset -3px 0 9px -4px rgba(190,220,255,.14);
 }
 body.edge-left.stage-peek #app{
   box-shadow:
-    inset -1px 0 0 rgba(220,238,255,.15),
-    inset 0 1px 0 rgba(220,238,255,.07),
-    inset 0 -1px 0 rgba(220,238,255,.07);
+    inset -1px 0 0 rgba(226,240,255,.18),
+    inset 0 1px 0 rgba(220,236,255,.12),
+    inset 0 -1px 0 rgba(220,236,255,.12),
+    inset -2px 0 0 rgba(0,0,0,.40),
+    inset 0 2px 0 rgba(0,0,0,.34),
+    inset 0 -2px 0 rgba(0,0,0,.34),
+    inset 0 3px 9px -4px rgba(190,220,255,.14),
+    inset 0 -3px 9px -4px rgba(190,220,255,.14);
 }
 body.edge-right.stage-peek #app{
   box-shadow:
-    inset 1px 0 0 rgba(220,238,255,.15),
-    inset 0 1px 0 rgba(220,238,255,.07),
-    inset 0 -1px 0 rgba(220,238,255,.07);
+    inset 1px 0 0 rgba(226,240,255,.18),
+    inset 0 1px 0 rgba(220,236,255,.12),
+    inset 0 -1px 0 rgba(220,236,255,.12),
+    inset 2px 0 0 rgba(0,0,0,.40),
+    inset 0 2px 0 rgba(0,0,0,.34),
+    inset 0 -2px 0 rgba(0,0,0,.34),
+    inset 0 3px 9px -4px rgba(190,220,255,.14),
+    inset 0 -3px 9px -4px rgba(190,220,255,.14);
 }
 body.edge-top.stage-peek #app::before{
   background:linear-gradient(180deg, rgba(190,214,242,.08) 0%, rgba(200,224,250,.22) 52%, rgba(226,240,255,.36) 100%);
@@ -369,6 +384,7 @@ body.mode-matte .ring-tile.is-error{
 .tile-meta{
   flex:0 0 auto;display:flex;flex-direction:column;gap:2px;margin-top:1px;padding:0 1px;
 }
+.sub-tile .tile-meta{margin-top:auto;}
 .tile-meta-row{
   display:flex;align-items:baseline;justify-content:space-between;gap:4px;line-height:1.18;min-width:0;
 }
@@ -428,13 +444,24 @@ body.mode-matte .agent-tile.is-working{
 
 /* ---------------- 顶边灵动岛（统一竖向圆环小瓷砖） ---------------- */
 .dock-top{
-  display:flex;align-items:center;gap:4px;height:62px;width:max-content;
-  padding:7px 14px;white-space:nowrap;
+  position:relative;display:flex;align-items:center;gap:3px;height:54px;width:max-content;
+  padding:5px 15px;white-space:nowrap;
+  background:linear-gradient(90deg, rgba(200,224,250,.065) 0%, transparent 26px, transparent calc(100% - 26px), rgba(200,224,250,.065) 100%);
+}
+.dock-top::before,.dock-top::after{
+  content:"";position:absolute;top:50%;transform:translateY(-50%);
+  width:2px;height:18px;border-radius:2px;pointer-events:none;
+  background:linear-gradient(180deg, transparent 0%, rgba(205,225,248,.34) 28%, rgba(232,243,255,.52) 50%, rgba(205,225,248,.34) 72%, transparent 100%);
+}
+.dock-top::before{left:5px;}
+.dock-top::after{right:5px;}
+body.has-working .dock-top::before,body.has-working .dock-top::after{
+  background:linear-gradient(180deg, transparent 0%, rgba(47,209,126,.34) 28%, rgba(104,236,168,.64) 50%, rgba(47,209,126,.34) 72%, transparent 100%);
 }
 .dock-tile{
-  position:relative;min-width:52px;height:48px;padding:4px 10px;border-radius:10px;
+  position:relative;min-width:50px;height:44px;padding:3px 9px;border-radius:9px;
   border:1px solid transparent;display:inline-flex;flex-direction:column;
-  align-items:center;justify-content:center;gap:4px;flex:0 0 auto;
+  align-items:center;justify-content:center;gap:3px;flex:0 0 auto;
   transition:background .16s ease,border-color .16s ease;
 }
 .dock-tile.working{
@@ -443,13 +470,13 @@ body.mode-matte .agent-tile.is-working{
 }
 body.mode-matte .dock-tile.working{background:linear-gradient(180deg, #13221a, #151a22);}
 .dock-tile .mini-ring{
-  width:26px;height:26px;flex:0 0 26px;display:block;overflow:visible;
+  width:25px;height:25px;flex:0 0 25px;display:block;overflow:visible;
 }
 .dock-tile .dock-status-ring{
-  width:23px;height:23px;flex:0 0 23px;margin:1.5px 0;display:block;overflow:visible;
+  width:22px;height:22px;flex:0 0 22px;margin:1.5px 0;display:block;overflow:visible;
 }
 .dock-corner-badge{
-  position:absolute;top:2px;right:2px;z-index:2;font-size:8.5px;line-height:1;
+  position:absolute;top:1.5px;right:2px;z-index:2;font-size:8.5px;line-height:1;
   padding:1.5px 3.5px;border-radius:4px;font-weight:500;
   pointer-events:none;white-space:nowrap;
 }
@@ -468,26 +495,45 @@ body.mode-matte .dock-tile.working{background:linear-gradient(180deg, #13221a, #
 .dock-tile.offline .dock-lbl{color:#778497;}
 .dock-lbl.is-err,.side-name.is-err{color:#d9787d;}
 .dock-lbl .agent-badge{font-size:9px;font-weight:500;margin-left:0;}
-.dock-vsep{width:1px;height:28px;background:rgba(255,255,255,.075);margin:0 4px;flex:0 0 1px;}
+.dock-vsep{
+  width:1px;height:26px;margin:0 5px;flex:0 0 1px;
+  background:linear-gradient(180deg,
+    rgba(210,228,250,0) 0%,
+    rgba(210,228,250,.28) 22%,
+    rgba(226,240,255,.36) 50%,
+    rgba(210,228,250,.28) 78%,
+    rgba(210,228,250,0) 100%);
+}
 
 /* ---------------- 侧边纵向 HUD（统一竖向圆环小瓷砖） ---------------- */
 .dock-side{
-  display:flex;flex-direction:column;align-items:center;width:72px;
-  padding:8px 0 8px;box-sizing:border-box;gap:4px;
+  position:relative;display:flex;flex-direction:column;align-items:center;width:60px;
+  padding:11px 0 11px;box-sizing:border-box;gap:3px;
+  background:linear-gradient(180deg, rgba(200,224,250,.065) 0%, transparent 22px, transparent calc(100% - 22px), rgba(200,224,250,.065) 100%);
 }
-.dock-side.no-entries{padding-bottom:10px;}
+.dock-side::before,.dock-side::after{
+  content:"";position:absolute;left:50%;transform:translateX(-50%);
+  width:18px;height:2px;border-radius:2px;pointer-events:none;
+  background:linear-gradient(90deg, transparent 0%, rgba(205,225,248,.34) 28%, rgba(232,243,255,.52) 50%, rgba(205,225,248,.34) 72%, transparent 100%);
+}
+.dock-side::before{top:4px;}
+.dock-side::after{bottom:4px;}
+body.has-working .dock-side::before,body.has-working .dock-side::after{
+  background:linear-gradient(90deg, transparent 0%, rgba(47,209,126,.34) 28%, rgba(104,236,168,.64) 50%, rgba(47,209,126,.34) 72%, transparent 100%);
+}
+.dock-side.no-entries{padding-bottom:12px;}
 .side-ring-tile,.side-sub-tile{
-  width:56px;height:44px;border-radius:10px;flex:0 0 44px;
+  width:48px;height:40px;border-radius:9px;flex:0 0 40px;
   background:var(--tile-bg);border:1px solid var(--tile-border);
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.5px;
 }
 .side-ring-tile{position:relative;}
 .side-status-tile{
-  position:relative;width:56px;height:40px;border-radius:10px;flex:0 0 40px;
+  position:relative;width:48px;height:37px;border-radius:9px;flex:0 0 37px;
   background:var(--tile-bg);border:1px solid var(--tile-border);
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
 }
-.side-ring-tile .dock-corner-badge,.side-status-tile .dock-corner-badge{top:1px;right:2px;font-size:8px;padding:1px 3px;}
+.side-ring-tile .dock-corner-badge,.side-status-tile .dock-corner-badge{top:1px;right:1.5px;font-size:7.5px;padding:1px 2.5px;}
 .side-ring-tile.working,.side-status-tile.working{
   border-color:rgba(47,209,126,.42);
   background:linear-gradient(180deg, rgba(47,209,126,.12), rgba(47,209,126,.02));
@@ -495,9 +541,9 @@ body.mode-matte .dock-tile.working{background:linear-gradient(180deg, #13221a, #
 body.mode-matte .side-ring-tile.working,
 body.mode-matte .side-status-tile.working{background:linear-gradient(180deg, #13221a, #151a22);}
 .side-ring-tile .mini-ring,.side-sub-tile .mini-ring{
-  width:22px;height:22px;flex:0 0 22px;display:block;overflow:visible;
+  width:21px;height:21px;flex:0 0 21px;display:block;overflow:visible;
 }
-.side-status-ring{width:19px;height:19px;flex:0 0 19px;display:block;overflow:visible;}
+.side-status-ring{width:18px;height:18px;flex:0 0 18px;display:block;overflow:visible;}
 .side-name{
   display:inline-flex;align-items:center;gap:2px;
   font-size:9.5px;font-weight:400;line-height:1.05;color:#cfd9e6;white-space:nowrap;
@@ -505,7 +551,15 @@ body.mode-matte .side-status-tile.working{background:linear-gradient(180deg, #13
 .side-ring-tile.working .side-name,.side-status-tile.working .side-name{font-weight:600;color:#eefef4;}
 .side-name .agent-badge{font-size:8.5px;font-weight:500;margin-left:0;}
 .side-ring-tile.offline .side-name,.side-status-tile.offline .side-name{color:#6f7b8d;}
-.side-div{width:36px;height:1px;background:rgba(255,255,255,.07);margin:2px 0;flex:0 0 1px;}
+.side-div{
+  width:32px;height:1px;margin:1px 0;flex:0 0 1px;
+  background:linear-gradient(90deg,
+    rgba(210,228,250,0) 0%,
+    rgba(210,228,250,.28) 22%,
+    rgba(226,240,255,.36) 50%,
+    rgba(210,228,250,.28) 78%,
+    rgba(210,228,250,0) 100%);
+}
 
 /* ---------------- 半隐藏探头 ---------------- */
 .view-probe .probe-strip{position:absolute;inset:0;overflow:hidden;opacity:.78;background:linear-gradient(180deg, rgba(8,12,18,.78), rgba(6,9,15,.88));}
@@ -1088,6 +1142,7 @@ function buildSubTileSkeleton(b){
       '</div>' +
     '</div>' +
     '<div class="tile-meta">' +
+      '<div class="tile-meta-row" data-role="ft-row" style="display:none"><span class="k" data-role="ftk"></span><span class="v" data-role="ftv"></span></div>' +
       '<div class="tile-meta-row"><span class="k" data-role="fk"></span><span class="v" data-role="fv"></span></div>' +
     '</div>';
   return card;
@@ -1176,6 +1231,17 @@ function updateSubGrid(){
       if (sub.textContent !== stxt) sub.textContent = stxt;
       const wantSubCls = ringCount >= 2 ? 'ring-val-sub compact' : 'ring-val-sub';
       if (sub.className !== wantSubCls) sub.className = wantSubCls;
+    }
+    const ftRow = el.querySelector('[data-role="ft-row"]');
+    const ftk = el.querySelector('[data-role="ftk"]');
+    const ftv = el.querySelector('[data-role="ftv"]');
+    const hasFt = !!(b.ring_foot_top_k || b.ring_foot_top_v);
+    if (ftRow) ftRow.style.display = hasFt ? '' : 'none';
+    if (ftk && ftk.textContent !== (b.ring_foot_top_k || '')) ftk.textContent = b.ring_foot_top_k || '';
+    if (ftv){
+      const ftvt = b.ring_foot_top_v || '';
+      if (ftv.textContent !== ftvt) ftv.textContent = ftvt;
+      ftv.style.color = b.ring_foot_top_col || '';
     }
     const fk = el.querySelector('[data-role="fk"]');
     if (fk){
