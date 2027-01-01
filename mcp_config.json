@@ -2,7 +2,11 @@
   "mcpServers": {
     "ai-quota-dashboard": {
       "command": "python",
-      "args": ["mcp_server.py"]
+      "args": ["<仓库目录>/mcp_server.py"],
+      "env": {
+        "AI_QUOTA_DATA_FILE": "<仓库目录>/data.json",
+        "AI_QUOTA_APP_ROOT": "<仓库目录>"
+      }
     }
   }
 }

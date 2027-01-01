@@ -38,32 +38,9 @@ python main.py
 
 经典 Tk 轻量版仍保留在 `quota_timer.py`，可执行 `python quota_timer.py` 独立运行（可选安装 Pillow 获得 4× 超采样发光环）；主版与经典版默认共享同目录 `data.json`。
 
-### 3. 安装多智能体 / MCP 插件
+### 3. 多智能体 / MCP 插件
 
-`mcp_server.py` 与 `cli.py` 仅依赖 Python 标准库，无需额外 `pip install`（需 Python 3.10+）：
-
-```powershell
-# 一键安装 Antigravity 插件 + 通用 Skill（也可直接双击 安装插件.bat）
-powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all
-
-# 仅安装 Antigravity 插件 / 仅安装通用 Skill
-powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target antigravity
-powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target skills
-
-# 绿色版 EXE 用户可指定数据文件；卸载加 -Uninstall
-powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all -DataFile ".\dist\data.json"
-```
-
-安装后重启或刷新客户端，即可直接用自然语言让 AI 助手查询额度、峰谷时段与活跃状态，或通过 CLI / MCP 直接调用：
-
-```bash
-python cli.py --json quota
-python cli.py --json activity --all
-python cli.py --json peak
-python cli.py --json items list
-```
-
-MCP 客户端（Claude Code、Codex、Cursor、Windsurf 等）可参考仓库内置的 `.claude-plugin/`、`.mcp.json` 与 `mcp_config.json`，或把 `mcp_server.py` 配置为 stdio MCP Server。
+`mcp_server.py` 与 `cli.py` 仅依赖 Python 标准库（需 Python 3.10+）。Codex / DSH / Claude Code 可直接选中目录加载，无需运行安装脚本；完整接入方式、一键全局安装与手动 MCP 配置见「[智能体插件与 CLI 接入](#智能体插件与-cli-接入)」。
 
 ## 项目结构
 
@@ -87,7 +64,7 @@ ai-quota-dash/
 │     └─ SKILL.md              # 通用 Agent Skill 规范
 ├─ plugin.json                 # Antigravity 插件清单（2.2.1）
 ├─ .claude-plugin/plugin.json  # Claude Code 插件清单
-├─ mcp_config.json / .mcp.json # MCP 客户端配置示例
+├─ mcp_config.json / .mcp.json # 通用 MCP 配置模板 / Claude Code 插件自动识别配置
 ├─ rules/AGENTS.md             # 插件级安全规则
 ├─ assets/logo.png             # 插件图标
 ├─ install-plugin.ps1          # 一键安装 / 卸载脚本（支持 -DataFile / -PythonExe）
@@ -109,16 +86,42 @@ ai-quota-dash/
 
 ## 智能体插件与 CLI 接入
 
-### 安装方式（按客户端选择）
+### 安装与接入
 
-- **Antigravity（推荐）**：双击 `安装插件.bat`，或运行 `install-plugin.ps1 -Target all`；脚本会安装全局插件并同步 `~/.agents/skills/ai-quota-dashboard/`（内含 `LOCAL_PATH.txt` 指向本机 CLI 与数据文件）。
-- **Claude Code**：仓库内置 `.claude-plugin/plugin.json` 与 `.mcp.json`，可直接加载插件目录：
+#### 方式一：直接选中目录加载（推荐，免脚本）
+
+- **Codex / DSH / 支持 Skill 目录的客户端**：直接选中本仓库内的 `skills/ai-quota-dashboard` 文件夹加载即可；未挂载 MCP 时会自动通过相对路径 `../../cli.py` 调用本地 CLI，无需运行安装脚本。
+- **Claude Code**：直接加载仓库根目录，会自动识别 `.claude-plugin`、`.mcp.json` 与 `skills/`：
 
 ```bash
-claude --plugin-dir <仓库目录>
+claude --plugin-dir <本仓库路径>
 ```
 
-- **Codex / Cursor / Windsurf 及其他 MCP / Skill 客户端**：在客户端 MCP 配置中添加 stdio Server（将 `<仓库目录>` 替换为实际路径）：
+<details>
+<summary>方式二：Windows 一键全局安装脚本（安装插件.bat / install-plugin.ps1）</summary>
+
+适合需要全局同步 Antigravity 插件与通用 Skill 的场景（也可直接双击 `安装插件.bat`）：
+
+```powershell
+# 一键安装 Antigravity 插件 + 通用 Skill
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all
+
+# 仅安装 Antigravity 插件 / 仅安装通用 Skill
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target antigravity
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target skills
+
+# 绿色版 EXE 用户可指定数据文件；卸载加 -Uninstall
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all -DataFile ".\dist\data.json"
+```
+
+脚本会安装 Antigravity 全局插件并同步 `~/.agents/skills/ai-quota-dashboard/`（生成 `LOCAL_PATH.txt` 记录本机 CLI 与数据文件路径）。安装后重启或刷新客户端，并在 Plugins / Customizations 中确认「AI 额度与智能体看板」已启用。
+
+</details>
+
+<details>
+<summary>手动接入 MCP Server（mcp_config.json + AI_QUOTA_DATA_FILE）</summary>
+
+适用于 Cursor、Windsurf 及其他支持 stdio MCP Server 的客户端。复制仓库内 `mcp_config.json`，将 `<仓库目录>` 替换为本仓库实际路径后填入客户端配置：
 
 ```json
 {
@@ -134,6 +137,11 @@ claude --plugin-dir <仓库目录>
   }
 }
 ```
+
+- `AI_QUOTA_DATA_FILE`：指定插件读写的 `data.json`。使用独立打包的 `Dashboard.exe` 时，指向其同目录下的 `data.json`（如 `<exe所在目录>/data.json`），即可与看板共用同一份数据；未设置时默认读取仓库根目录的 `data.json`。
+- `AI_QUOTA_APP_ROOT`：可选，供 `launch_dashboard` 定位桌面看板工程根目录。
+
+</details>
 
 ### 对话示例
 
@@ -171,11 +179,11 @@ python cli.py --json items remove --name "Cursor"
 python cli.py --json launch
 ```
 
-> `--data <data.json路径>` 与 `--json` 需放在子命令之前（如 `python cli.py --data .\dist\data.json --json items list`）；从 `~/.agents/skills/ai-quota-dashboard/` 调用时请参考同目录下的 `LOCAL_PATH.txt`。
+> `--data <data.json路径>` 与 `--json` 需放在子命令之前（如 `python cli.py --data .\dist\data.json --json items list`）。客户端直接加载 `skills/ai-quota-dashboard` 时，SKILL.md 会优先按相对路径 `../../cli.py` 定位；通过全局安装脚本安装时则读取同目录的 `LOCAL_PATH.txt`。
 
 ### `data.json` 路径对齐与排查
 
-- **源码版与绿色 EXE 数据分离**：源码运行默认读写 `<仓库>/data.json`，绿色版 `dist/Dashboard.exe` 默认读写 `<exe所在目录>/data.json`。`install-plugin.ps1` 优先选择 `<仓库>/data.json`，不存在时自动回退到 `<仓库>/dist/data.json`；若需插件同步绿色版数据，安装时传入 `-DataFile ".\dist\data.json"`，或在 MCP 配置中设置 `env.AI_QUOTA_DATA_FILE`。
+- **源码版与绿色 EXE 数据分离**：源码运行与直接加载 `skills/ai-quota-dashboard` 默认读写 `<仓库>/data.json`，绿色版 `Dashboard.exe` 默认读写 `<exe所在目录>/data.json`。若需插件同步绿色版数据，在 MCP 配置中设置 `env.AI_QUOTA_DATA_FILE` 指向 `<exe所在目录>/data.json`；使用 `install-plugin.ps1` 时传入 `-DataFile ".\dist\data.json"`（脚本优先选择 `<仓库>/data.json`，不存在时自动回退到 `<仓库>/dist/data.json`）。
 - **插件列表未出现**：安装后重启或刷新客户端，并在 Plugins / Customizations 中确认「AI 额度与智能体看板」已启用；重新执行安装脚本可覆盖升级。
 - **提示找不到 Python**：确认 `python --version` ≥ 3.10 且已加入 `PATH`，或安装时传入 `-PythonExe "<python.exe路径>"`。
 - **`Token Plan` 显示登录过期**：在本机重新登录 `bailian-cli` 后刷新即可，不影响其他数据源。

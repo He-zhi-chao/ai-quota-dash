@@ -11,7 +11,7 @@ description: >-
 
 # AI 额度与智能体看板（ai-quota-dashboard）
 
-优先调用已挂载的 **`ai-quota-dashboard` MCP 工具**；如果当前环境未挂载 MCP 服务，再回退到命令行 `python cli.py --json <subcommand>`。
+优先调用已挂载的 **`ai-quota-dashboard` MCP 工具**；如果当前环境未挂载 MCP 服务，再按第 2 节的路径查找顺序定位 `cli.py`，回退到命令行调用。
 
 ## 1. MCP 工具清单（优先使用）
 
@@ -27,20 +27,26 @@ description: >-
 
 ## 2. 无 MCP 时的 CLI 回退
 
+未配置 MCP Server、需要通过 CLI 兜底调用时，按以下优先级定位 `cli.py`（下文以 `<cli.py路径>` 代指定位结果）：
+
+1. **相对当前 SKILL.md 所在目录**：优先使用 `../../cli.py`（适配 Codex / DSH 等客户端直接选中本仓库内 `skills/ai-quota-dashboard` 目录加载的场景，无需运行安装脚本）。
+2. **当前目录的 `LOCAL_PATH.txt`**：若当前目录存在由安装脚本生成的 `LOCAL_PATH.txt`，读取其中记录的本地 `cli.py` 与 `data.json` 路径。
+3. **当前工作目录**：最后尝试当前目录下的 `cli.py`。
+
 ```bash
-python cli.py --json quota
-python cli.py --json quota --no-live
-python cli.py --json activity
-python cli.py --json activity --all
-python cli.py --json peak
-python cli.py --json items list
-python cli.py --json items add --name "Cursor" --type deadline --due "2027-06-01 00:00"
-python cli.py --json items update --name "Cursor" --fields '{"due":"2027-07-01 00:00"}'
-python cli.py --json items remove --name "Cursor"
-python cli.py --json launch
+python <cli.py路径> --json quota
+python <cli.py路径> --json quota --no-live
+python <cli.py路径> --json activity
+python <cli.py路径> --json activity --all
+python <cli.py路径> --json peak
+python <cli.py路径> --json items list
+python <cli.py路径> --json items add --name "Cursor" --type deadline --due "2027-06-01 00:00"
+python <cli.py路径> --json items update --name "Cursor" --fields '{"due":"2027-07-01 00:00"}'
+python <cli.py路径> --json items remove --name "Cursor"
+python <cli.py路径> --json launch
 ```
 
-> 若通过全局 Skill 目录（`~/.agents/skills/ai-quota-dashboard/`）调用，请先读取同目录下的 `LOCAL_PATH.txt` 获取本机真实的 `cli.py` 与 `data.json` 路径，再执行上述命令或传入 `--data <data.json路径>`。
+> 若使用独立打包的 `Dashboard.exe`，可通过环境变量 `AI_QUOTA_DATA_FILE` 指定其同目录下的 `data.json` 路径。
 
 ## 3. 安全边界
 
