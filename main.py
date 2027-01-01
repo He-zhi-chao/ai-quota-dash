@@ -1,37 +1,34 @@
 # -*- coding: utf-8 -*-
-"""仪表盘 v2.0 黑曜石液态玻璃版 — 程序入口。
+"""仪表盘 v2.0 黑曜石液态玻璃版 — 程序入口（无 tkinter / Pillow 依赖）。
 
 架构：
-  · Python 后端（backend.py 复用 quota_timer.py 的全部核心能力）
+  · core 包：配置 / 时间规则 / 并发抓取 / 活跃探测 / Win32 原生能力
+  · backend.py：线程安全状态机与并发额度拉取
   · pywebview（Windows 原生 WebView2，frameless + transparent）
-  · 单文件 HTML/CSS/JS 前端（ui/index.html）
+  · ui/index.html：单文件增量渲染 HTML/CSS/JS 前端
 
-窗口特效：
-  · WebView2 逐像素透明（DefaultBackgroundColor = ARGB(0,0,0,0) 透明黑 + 黑色窗体底）
-  · 真实毛玻璃：Win32 WCA `ACCENT_ENABLE_ACRYLICBLURBEHIND` + 纯黑低透 tint
-    ARGB 0x3005070c（RGB #05070c / α 0x30，AccentFlags=0），不再启用会叠加灰底的
-    Win11 DWMSBT_TRANSIENTWINDOW；始终强制 DWMWA_USE_IMMERSIVE_DARK_MODE=1 与圆角；
-    经典哑光模式以 ACCENT_DISABLED 彻底关闭毛玻璃
-  · CSS 液态玻璃光学层次（主体 0.15~0.75 动态通透度、卡片顶部内高光、外框对角折射棱边、OLED 发光）
-  · 原生 Win32 丝滑拖拽 / 八方向缩放 / 三向边缘磁吸（顶部灵动岛、左右侧 HUD、半隐藏探头）
+本版升级要点：
+  · 统一高 DPI 换算体系（逻辑 dip 与显示器物理像素精确隔离）
+  · WinForms UI 线程安全封送（无跨线程 SetWindowPos / 合并拖拽/缩放帧）
+  · 原生系统托盘 NotifyIcon + 任务栏显隐（GWL_EXSTYLE，不触发 RecreateHandle）
+  · 单实例互斥锁（CreateMutexW）+ 开机自启（HKCU Run）+ 日志自动轮转
+  · 精简秒级推送（移除冗余 settings，缩放期不刷全量 JS）
 """
 
-import ctypes
 import json
 import os
 import sys
 import threading
 import time
-from ctypes import wintypes
 from datetime import datetime
 
 import webview
 
 import backend as backend_mod
-import quota_timer as core
+import core
 
-APP_TITLE = "仪表盘"
-HEADER_H = 42
+APP_TITLE = core.APP_TITLE
+HEADER_H = core.HEADER_H
 WIN_MIN_W, WIN_MAX_W = core.WIN_MIN_W, core.WIN_MAX_W
 WIN_MIN_H, WIN_MAX_H = core.WIN_MIN_H, core.WIN_MAX_H
 
@@ -42,7 +39,7 @@ DOCK_MODE_PROBE = core.DOCK_MODE_PROBE
 PEEK_TOP_H = core.PEEK_TOP_H
 PEEK_TOP_DEFAULT_W = core.PEEK_TOP_MAX_W
 PEEK_SIDE_W = core.PEEK_SIDE_W
-PEEK_SIDE_DEFAULT_H = 338
+PEEK_SIDE_DEFAULT_H = core.PEEK_SIDE_DEFAULT_H
 PEEK_PROBE_THICK = core.PEEK_PROBE_THICK
 PEEK_RADIUS = core.PEEK_RADIUS
 
@@ -53,264 +50,10 @@ DOCK_PROBE_WAKE_MS = core.DOCK_PROBE_WAKE_MS
 DOCK_PEEK_EXPAND_MS = core.DOCK_PEEK_EXPAND_MS
 DOCK_COLLAPSE_DELAY_MS = core.DOCK_COLLAPSE_DELAY_MS
 DOCK_POLL_MS = 40
+LOG_MAX_BYTES = 512 * 1024
 
-# Windows 真·液态玻璃：纯黑低透 tint ARGB 0x3005070c（RGB #05070c / α 0x30 → WCA 内部按 ABGR 编码）
-ACRYLIC_TINT_RGB = (0x05, 0x07, 0x0C)
-ACRYLIC_TINT_ALPHA = 0x30
-ACRYLIC_ACCENT_FLAGS = 0  # 0 保持真正通透，避免 AccentFlags=2 在 Win11 上强行压暗泛灰
-CARD_RADIUS = 14
-
-# Win11 DWM 系统 backdrop / 深色模式 / 圆角属性
-DWMWA_USE_IMMERSIVE_DARK_MODE = 20
-DWMWA_WINDOW_CORNER_PREFERENCE = 33
-DWMWA_SYSTEMBACKDROP_TYPE = 38
-DWMSBT_NONE = 1  # 显式关闭 Win11 系统 backdrop，毛玻璃统一由 WCA Acrylic 提供
-
-
-def _resource_dir():
-    if getattr(sys, "frozen", False):
-        return getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
-    return os.path.dirname(os.path.abspath(__file__))
-
-
-UI_FILE = os.path.join(_resource_dir(), "ui", "index.html")
-ICON_FILE = os.path.join(_resource_dir(), "app.ico")
-
-
-# ---------------- Win32 原生窗口控制 ----------------
-class _ACCENTPOLICY(ctypes.Structure):
-    _fields_ = [("AccentState", ctypes.c_int), ("AccentFlags", ctypes.c_int),
-                ("GradientColor", ctypes.c_uint32), ("AnimationId", ctypes.c_int)]
-
-
-class _WINCOMPATTRDATA(ctypes.Structure):
-    _fields_ = [("Attribute", ctypes.c_int), ("Data", ctypes.c_void_p),
-                ("SizeOfData", ctypes.c_size_t)]
-
-
-class _POINT(ctypes.Structure):
-    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
-
-
-class _RECT(ctypes.Structure):
-    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
-                ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
-
-
-class _MARGINS(ctypes.Structure):
-    _fields_ = [("cxLeftWidth", ctypes.c_int), ("cxRightWidth", ctypes.c_int),
-                ("cyTopHeight", ctypes.c_int), ("cyBottomHeight", ctypes.c_int)]
-
-
-def _dwm_set_int(hwnd, attr, value):
-    """DwmSetWindowAttribute 整型属性封装；成功返回 True（S_OK == 0）。"""
-    if sys.platform != "win32" or not hwnd:
-        return False
-    try:
-        val = ctypes.c_int(int(value))
-        fn = ctypes.windll.dwmapi.DwmSetWindowAttribute
-        fn.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint]
-        fn.restype = ctypes.c_long
-        hr = fn(ctypes.c_void_p(int(hwnd)), ctypes.c_uint(int(attr)),
-                ctypes.byref(val), ctypes.c_uint(ctypes.sizeof(val)))
-        return int(hr) == 0
-    except Exception:
-        return False
-
-
-def _init_dwm_attrs(hwnd, corner=2):
-    """一次性初始化 DWM 属性：强制深色、圆角，并彻底关闭 Win11 系统 backdrop。
-
-    不再使用 DWMSBT_TRANSIENTWINDOW（会强行叠加微软灰底并在重绘时产生浅色 Caption 块），
-    也不重复调用 DwmExtendFrameIntoClientArea，毛玻璃统一交给 WCA Acrylic 实现。
-    """
-    if sys.platform != "win32" or not hwnd:
-        return
-    try:
-        _dwm_set_int(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE)
-        _dwm_set_int(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1)
-        _dwm_set_int(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, int(corner))
-    except Exception:
-        pass
-
-
-def _apply_dwm_glass(hwnd, enabled, corner=2):
-    """按材质开关真实毛玻璃：液态玻璃 = 纯黑低透 WCA Acrylic；哑光 = ACCENT_DISABLED。"""
-    if sys.platform != "win32" or not hwnd:
-        return False
-    try:
-        # 始终强制深色属性，避免 DWM 非客户区回落到浅色主题
-        _dwm_set_int(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1)
-        _dwm_set_int(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, int(corner))
-        if not enabled:
-            _set_acrylic(hwnd, False)
-            return False
-        ok = _set_acrylic(hwnd, True, ACRYLIC_TINT_ALPHA, ACRYLIC_TINT_RGB,
-                          flags=ACRYLIC_ACCENT_FLAGS)
-        return bool(ok)
-    except Exception:
-        return False
-
-
-def _move_window_child(hwnd, x, y, w, h):
-    """显式把 WebView2 子窗口铺满到当前窗口精确尺寸，杜绝尺寸切换后的旧宽度残影/黑缝。"""
-    if sys.platform != "win32" or not hwnd:
-        return
-    try:
-        fn = ctypes.windll.user32.MoveWindow
-        fn.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
-                       ctypes.c_int, ctypes.c_int, wintypes.BOOL]
-        fn.restype = wintypes.BOOL
-        fn(ctypes.c_void_p(int(hwnd)), int(x), int(y), int(w), int(h), True)
-    except Exception:
-        pass
-
-
-def _invalidate_hwnd(hwnd):
-    if sys.platform != "win32" or not hwnd:
-        return
-    try:
-        fn = ctypes.windll.user32.InvalidateRect
-        fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL]
-        fn(ctypes.c_void_p(int(hwnd)), None, True)
-    except Exception:
-        pass
-
-
-def _set_acrylic(hwnd, enabled, alpha=ACRYLIC_TINT_ALPHA, rgb=ACRYLIC_TINT_RGB, flags=0):
-    """Win32 WCA Acrylic 回退开关（ACCENT_ENABLE_ACRYLICBLURBEHIND）。GradientColor 编码为 ABGR。"""
-    if sys.platform != "win32" or not hwnd:
-        return False
-    try:
-        r, g, b = rgb
-        color = ((int(alpha) & 0xFF) << 24) | ((int(b) & 0xFF) << 16) | \
-                ((int(g) & 0xFF) << 8) | (int(r) & 0xFF)
-        policy = (_ACCENTPOLICY(4, int(flags), color, 0) if enabled
-                  else _ACCENTPOLICY(0, 0, 0, 0))
-        data = _WINCOMPATTRDATA(19, ctypes.addressof(policy), ctypes.sizeof(policy))
-        fn = ctypes.windll.user32.SetWindowCompositionAttribute
-        fn.argtypes = [ctypes.c_void_p, ctypes.POINTER(_WINCOMPATTRDATA)]
-        fn.restype = ctypes.c_int
-        return bool(fn(ctypes.c_void_p(int(hwnd)), ctypes.byref(data)))
-    except Exception:
-        return False
-
-
-def _set_dwm_corner(hwnd, pref=2):
-    """DWMWA_WINDOW_CORNER_PREFERENCE：2=ROUND，1=DONOTROUND。"""
-    _dwm_set_int(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, int(pref))
-
-
-def _set_window_region_poly(hwnd, pts):
-    if sys.platform != "win32" or not hwnd or not pts:
-        return
-    try:
-        flat = []
-        for x, y in pts:
-            flat.append(int(round(x)))
-            flat.append(int(round(y)))
-        arr = (ctypes.c_int * len(flat))(*flat)
-        gdi32 = ctypes.windll.gdi32
-        user32 = ctypes.windll.user32
-        gdi32.CreatePolygonRgn.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int]
-        gdi32.CreatePolygonRgn.restype = ctypes.c_void_p
-        user32.SetWindowRgn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL]
-        user32.SetWindowRgn.restype = ctypes.c_int
-        hrgn = gdi32.CreatePolygonRgn(arr, len(pts), 2)  # WINDING
-        if hrgn:
-            user32.SetWindowRgn(ctypes.c_void_p(int(hwnd)), ctypes.c_void_p(hrgn), True)
-    except Exception:
-        pass
-
-
-def _set_window_region_round(hwnd, w, h, radius=CARD_RADIUS):
-    if sys.platform != "win32" or not hwnd:
-        return
-    try:
-        gdi32 = ctypes.windll.gdi32
-        user32 = ctypes.windll.user32
-        gdi32.CreateRoundRectRgn.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int,
-                                             ctypes.c_int, ctypes.c_int, ctypes.c_int]
-        gdi32.CreateRoundRectRgn.restype = ctypes.c_void_p
-        user32.SetWindowRgn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL]
-        user32.SetWindowRgn.restype = ctypes.c_int
-        d = int(radius * 2)
-        hrgn = gdi32.CreateRoundRectRgn(0, 0, int(w) + 1, int(h) + 1, d, d)
-        if hrgn:
-            user32.SetWindowRgn(ctypes.c_void_p(int(hwnd)), ctypes.c_void_p(hrgn), True)
-    except Exception:
-        pass
-
-
-def _clear_window_region(hwnd):
-    if sys.platform != "win32" or not hwnd:
-        return
-    try:
-        user32 = ctypes.windll.user32
-        user32.SetWindowRgn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL]
-        user32.SetWindowRgn(ctypes.c_void_p(int(hwnd)), None, True)
-    except Exception:
-        pass
-
-
-def _get_cursor_pos():
-    if sys.platform != "win32":
-        return None
-    try:
-        pt = _POINT()
-        if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
-            return int(pt.x), int(pt.y)
-    except Exception:
-        pass
-    return None
-
-
-def _get_window_rect(hwnd):
-    if sys.platform != "win32" or not hwnd:
-        return None
-    try:
-        r = _RECT()
-        if ctypes.windll.user32.GetWindowRect(ctypes.c_void_p(int(hwnd)), ctypes.byref(r)):
-            return int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)
-    except Exception:
-        pass
-    return None
-
-
-def _mouse_down():
-    try:
-        return bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
-    except Exception:
-        return False
-
-
-def _set_window_rect(hwnd, x, y, w, h, insert_after=None):
-    """SetWindowPos 封装：insert_after 为 None 保持 Z 序，True/-1 置顶，False/-2 取消置顶。"""
-    if sys.platform != "win32" or not hwnd:
-        return
-    try:
-        user32 = ctypes.windll.user32
-        SWP_NOSIZE = 0x0001
-        SWP_NOMOVE = 0x0002
-        SWP_NOZORDER = 0x0004
-        SWP_NOACTIVATE = 0x0010
-        SWP_SHOWWINDOW = 0x0040
-        user32.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p,
-                                        ctypes.c_int, ctypes.c_int, ctypes.c_int,
-                                        ctypes.c_int, ctypes.c_uint]
-        user32.SetWindowPos.restype = wintypes.BOOL
-        flags = SWP_NOACTIVATE | SWP_SHOWWINDOW
-        if insert_after is None:
-            flags |= SWP_NOZORDER
-            after = None
-        elif insert_after is True or insert_after == -1:
-            after = ctypes.c_void_p(-1)
-        else:
-            after = ctypes.c_void_p(-2)
-        user32.SetWindowPos(ctypes.c_void_p(int(hwnd)), after, int(x), int(y),
-                            int(w), int(h), flags)
-    except Exception:
-        pass
+UI_FILE = os.path.join(core.RESOURCE_DIR, "ui", "index.html")
+ICON_FILE = core.ICON_FILE
 
 
 # ---------------- JS API 桥接 ----------------
@@ -324,7 +67,13 @@ class JsApi:
         return self._app.api_ready()
 
     def get_state(self):
-        return self._app.state_payload()
+        return self._app.state_payload(include_settings=False)
+
+    def get_settings(self):
+        return self._app.backend.get_settings()
+
+    def refresh_live(self):
+        return self._app.refresh_live_now()
 
     def begin_drag(self):
         self._app.begin_drag()
@@ -337,9 +86,15 @@ class JsApi:
         self._app.reset_height()
         return True
 
+    def reset_position(self):
+        return self._app.reset_position()
+
     def toggle_collapse(self):
         self._app.toggle_collapse()
         return True
+
+    def toggle_topmost(self):
+        return self._app.toggle_topmost()
 
     def quit_app(self):
         self._app.request_close()
@@ -388,7 +143,18 @@ class LiquidGlassApp:
         self._ticker_started = False
         self._acrylic_ok = False
         self._is_topmost = None
-        self._rect = None
+        self._rect = None  # 当前物理像素矩形 (x, y, w, h)
+        self._modal_override_h = None
+
+        # 托盘组件引用（避免 GC）
+        self._tray_icon = None
+        self._tray_menu = None
+        self._tray_items = {}
+
+        # 合并待应用的实时矩形（防止 BeginInvoke 队列堆积）
+        self._live_rect_lock = threading.Lock()
+        self._pending_live_rect = None
+        self._live_rect_scheduled = False
 
         # 交互状态
         self.dragging = False
@@ -396,20 +162,19 @@ class LiquidGlassApp:
         self.modal_open = False
         self.magnet_edge = None
 
-        # 吸附 / 形态状态
+        # 吸附 / 形态状态（_peek_size_dip 始终存储逻辑像素 dip）
         edge = self.backend.dock_edge
         self._is_docked = edge in DOCK_EDGES
         if self._is_docked:
             base = "probe" if self.backend.dock_display_mode == DOCK_MODE_PROBE else "peek"
             self.stage = base
-            self._peek_size = ((PEEK_TOP_DEFAULT_W, PEEK_TOP_H) if edge == "top"
-                               else (PEEK_SIDE_W, PEEK_SIDE_DEFAULT_H))
+            self._peek_size_dip = ((PEEK_TOP_DEFAULT_W, PEEK_TOP_H) if edge == "top"
+                                   else (PEEK_SIDE_W, PEEK_SIDE_DEFAULT_H))
         else:
             self.stage = "card"
-            self._peek_size = (PEEK_TOP_DEFAULT_W, PEEK_TOP_H)
+            self._peek_size_dip = (PEEK_TOP_DEFAULT_W, PEEK_TOP_H)
 
         # 悬停计时状态
-        self._inside_since = None
         self._expand_since = None
         self._collapse_since = None
         self._wake_since = None
@@ -420,10 +185,16 @@ class LiquidGlassApp:
         self._create_window()
 
     # ------------------------------------------------------------------
-    # 日志
+    # 日志（带 512KB 自动轮转）
     # ------------------------------------------------------------------
     def _log(self, msg):
         try:
+            if os.path.isfile(self._log_path) and os.path.getsize(self._log_path) > LOG_MAX_BYTES:
+                bak = self._log_path + ".1"
+                try:
+                    os.replace(self._log_path, bak)
+                except OSError:
+                    pass
             with open(self._log_path, "a", encoding="utf-8") as f:
                 f.write("[%s] %s\n" % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), msg))
         except Exception:
@@ -440,36 +211,116 @@ class LiquidGlassApp:
         self._log("JS: %s" % msg)
 
     # ------------------------------------------------------------------
-    # 初始位置 / 几何
+    # UI 线程安全封送（严禁在持有 self._lock 时调用！）
     # ------------------------------------------------------------------
-    def _card_size(self):
-        return int(self.backend.win_w), (HEADER_H if self.backend.collapsed
-                                         else int(self.backend.win_h))
+    def _run_on_ui(self, fn, sync=False, allow_closing=False):
+        form = self.form
+        if (not allow_closing and self.closing) or form is None:
+            return False
 
-    def _clamp_card_pos(self, x, y):
-        w, h = self._card_size()
+        def _safe():
+            try:
+                fn()
+            except Exception:
+                self._log_exc("ui_dispatch")
+
+        try:
+            if form.IsDisposed or not form.IsHandleCreated:
+                return False
+            if not form.InvokeRequired:
+                _safe()
+                return True
+            from System import Action
+            if sync:
+                form.Invoke(Action(_safe))
+            else:
+                form.BeginInvoke(Action(_safe))
+            return True
+        except Exception:
+            return False
+
+    def _eval_js_async(self, js):
+        """在后台线程执行 evaluate_js，杜绝 WinForms UI 线程同步等待导致的死锁。"""
+        if not self._page_ready or self.window is None or self.closing:
+            return
+
+        def _run():
+            try:
+                if self._page_ready and self.window is not None and not self.closing:
+                    self.window.evaluate_js(js)
+            except Exception:
+                pass
+
+        threading.Thread(target=_run, daemon=True, name="qt-eval-js").start()
+
+    # ------------------------------------------------------------------
+    # 高 DPI 换算 & 物理像素几何
+    # ------------------------------------------------------------------
+    def _dpi_scale(self, pt=None):
+        if pt is not None:
+            s = core.dpi_scale_for_point(pt[0], pt[1])
+            if s >= 0.5:
+                return float(s)
+        if self.hwnd:
+            s = core.dpi_scale_for_hwnd(self.hwnd)
+            if s >= 0.5:
+                return float(s)
+        if self.backend.card_x is not None and self.backend.card_y is not None:
+            return float(core.dpi_scale_for_point(self.backend.card_x, self.backend.card_y))
+        return 1.0
+
+    def _card_size_dip(self):
+        if self.backend.collapsed:
+            h = HEADER_H
+        elif self.modal_open and self._modal_override_h is not None:
+            h = max(int(self.backend.win_h), int(self._modal_override_h))
+        else:
+            h = int(self.backend.win_h)
+        return (int(self.backend.win_w), int(h))
+
+    def _card_size_phys(self, scale=None):
+        s = self._dpi_scale() if scale is None else float(scale)
+        cw_d, ch_d = self._card_size_dip()
+        return max(1, int(round(cw_d * s))), max(1, int(round(ch_d * s)))
+
+    def _peek_size_phys(self, scale=None):
+        s = self._dpi_scale() if scale is None else float(scale)
+        pw_d, ph_d = self._peek_size_dip
+        return max(1, int(round(pw_d * s))), max(1, int(round(ph_d * s)))
+
+    def _clamp_card_pos(self, x, y, scale=None):
+        s = self._dpi_scale((x, y)) if scale is None else float(scale)
+        w, h = self._card_size_phys(s)
         vx, vy, vw, vh = core.virtual_screen_bounds(None)
-        x = int(x)
-        y = int(y)
+        x, y = int(round(x)), int(round(y))
         if not (vx - w + 60 <= x <= vx + vw - 60 and vy <= y <= vy + vh - 40):
-            x = vx + vw - w - 48
-            y = vy + 72
+            x = vx + vw - w - int(round(48 * s))
+            y = vy + int(round(72 * s))
         x = max(vx, min(x, max(vx, vx + vw - w)))
         y = max(vy, min(y, max(vy, vy + vh - h)))
         return int(x), int(y)
 
     def _clamp_initial_card(self):
+        vx, vy, vw, vh = core.virtual_screen_bounds(None)
         if self.backend.card_x is None or self.backend.card_y is None:
-            vx, vy, vw, vh = core.virtual_screen_bounds(None)
-            x, y = vx + vw - self.backend.win_w - 48, vy + 72
+            s0 = core.dpi_scale_for_point(vx + vw - 80, vy + 80)
+            w, _h = self._card_size_phys(s0)
+            x = vx + vw - w - int(round(48 * s0))
+            y = vy + int(round(72 * s0))
         else:
             x, y = self.backend.card_x, self.backend.card_y
-        self.backend.card_x, self.backend.card_y = self._clamp_card_pos(x, y)
+            s0 = core.dpi_scale_for_point(x, y)
+        self.backend.card_x, self.backend.card_y = self._clamp_card_pos(x, y, s0)
 
     def _monitor_for_card(self):
-        w, h = self._card_size()
+        s = self._dpi_scale((self.backend.card_x, self.backend.card_y))
+        w, h = self._card_size_phys(s)
         return core.monitor_rects_at(self.backend.card_x + w / 2.0,
                                      self.backend.card_y + h / 2.0, None)
+
+    def _monitor_scale(self, mon):
+        l, t, r, b = mon["work"]
+        return core.dpi_scale_for_point((l + r) / 2.0, (t + b) / 2.0)
 
     def _normalize_offset(self, offset=None, mon=None):
         edge = self.backend.dock_edge
@@ -479,8 +330,9 @@ class LiquidGlassApp:
             offset = self.backend.dock_offset
         if mon is None:
             mon = self._monitor_for_card()
+        s = self._monitor_scale(mon)
         l, t, r, b = mon["work"]
-        cw, ch = self._card_size()
+        cw, ch = self._card_size_phys(s)
         if edge == "top":
             max_off = max(0, (r - l) - cw)
         else:
@@ -490,8 +342,9 @@ class LiquidGlassApp:
     def _docked_card_rect(self):
         edge = self.backend.dock_edge
         mon = self._monitor_for_card()
+        s = self._monitor_scale(mon)
         l, t, r, b = mon["work"]
-        cw, ch = self._card_size()
+        cw, ch = self._card_size_phys(s)
         off = self._normalize_offset(self.backend.dock_offset, mon)
         if edge == "top":
             x, y = l + off, t
@@ -509,9 +362,10 @@ class LiquidGlassApp:
             return self._docked_card_rect()
         if mon is None:
             mon = self._monitor_for_card()
+        s = self._monitor_scale(mon)
         l, t, r, b = mon["work"]
-        pw, ph = self._peek_size
-        cw, ch = self._card_size()
+        pw, ph = self._peek_size_phys(s)
+        cw, ch = self._card_size_phys(s)
         off = self._normalize_offset(self.backend.dock_offset, mon)
         if edge == "top":
             x = (l + off + cw / 2.0) - pw / 2.0
@@ -529,19 +383,22 @@ class LiquidGlassApp:
 
     def _probe_rect(self, mon=None):
         edge = self.backend.dock_edge
-        pw, ph = self._peek_size
-        px, py, _pw, _ph = self._peek_rect(mon)
+        if mon is None:
+            mon = self._monitor_for_card()
+        s = self._monitor_scale(mon)
+        px, py, pw, ph = self._peek_rect(mon)
+        thick = max(6, int(round(PEEK_PROBE_THICK * s)))
         if edge == "top":
-            return px, py, int(pw), PEEK_PROBE_THICK
+            return px, py, int(pw), thick
         if edge == "left":
-            return px, py, PEEK_PROBE_THICK, int(ph)
-        return px + int(pw) - PEEK_PROBE_THICK, py, PEEK_PROBE_THICK, int(ph)
+            return px, py, thick, int(ph)
+        return px + int(pw) - thick, py, thick, int(ph)
 
     def _stage_rect(self):
         if self.backend.dock_edge not in DOCK_EDGES:
-            x, y = self.backend.card_x, self.backend.card_y
-            cw, ch = self._card_size()
-            return int(x), int(y), int(cw), int(ch)
+            s = self._dpi_scale((self.backend.card_x, self.backend.card_y))
+            cw, ch = self._card_size_phys(s)
+            return int(self.backend.card_x), int(self.backend.card_y), int(cw), int(ch)
         if self.stage == "card":
             return self._docked_card_rect()
         if self.stage == "probe":
@@ -551,43 +408,48 @@ class LiquidGlassApp:
     def _want_topmost(self):
         return True if self.backend.dock_edge in DOCK_EDGES else bool(self.backend.user_topmost)
 
-    def _apply_stage_region(self, w, h):
+    def _apply_stage_region_ui(self, w, h):
         edge = self.backend.dock_edge
+        s = self._dpi_scale()
         if edge in DOCK_EDGES and self.stage == "peek":
-            pts = core._peek_shape_points(w, h, edge, PEEK_RADIUS, steps=12)
-            _set_window_region_poly(self.hwnd, pts)
-            _set_dwm_corner(self.hwnd, 1)
+            pts = core._peek_shape_points(w, h, edge, PEEK_RADIUS * s, steps=12)
+            core.set_window_region_poly(self.hwnd, pts)
+            core.set_dwm_corner(self.hwnd, 1)
         elif edge in DOCK_EDGES and self.stage == "probe":
-            r = max(4, min(6, PEEK_PROBE_THICK // 2))
+            r = max(4.0, min(6.0, PEEK_PROBE_THICK / 2.0)) * s
             pts = core._peek_shape_points(w, h, edge, r, steps=8)
-            _set_window_region_poly(self.hwnd, pts)
-            _set_dwm_corner(self.hwnd, 1)
+            core.set_window_region_poly(self.hwnd, pts)
+            core.set_dwm_corner(self.hwnd, 1)
         else:
-            # 主卡片不使用 Window Region（交由 DWM 原生圆角），彻底避免 resize 后旧 Region 残留黑缝
-            _clear_window_region(self.hwnd)
-            _set_dwm_corner(self.hwnd, 2)
-        # 每次尺寸 / 吸附形态变化后强制保持深色非客户区，避免 DWM 回落浅色 Caption
-        _dwm_set_int(self.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1)
+            core.clear_window_region(self.hwnd)
+            core.set_dwm_corner(self.hwnd, 2)
+        core.dwm_set_int(self.hwnd, core.DWMWA_USE_IMMERSIVE_DARK_MODE, 1)
 
-    def _sync_child_bounds(self, w, h):
-        """把 WebView2 子窗口显式铺满当前客户区，杜绝旧宽度残影 / 右侧黑缝。"""
+    def _sync_child_bounds_ui(self, w, h):
         if self.wv_hwnd:
-            _move_window_child(self.wv_hwnd, 0, 0, int(w), int(h))
+            core.move_window_child(self.wv_hwnd, 0, 0, int(w), int(h))
 
     def _apply_geometry(self, save=False):
         if not self.hwnd:
             return
-        x, y, w, h = self._stage_rect()
-        want_top = self._want_topmost()
-        if self._is_topmost is None or bool(self._is_topmost) != bool(want_top):
-            _set_window_rect(self.hwnd, x, y, w, h, insert_after=bool(want_top))
-            self._is_topmost = bool(want_top)
-        else:
-            _set_window_rect(self.hwnd, x, y, w, h, insert_after=None)
-        self._rect = (int(x), int(y), int(w), int(h))
-        self._sync_child_bounds(w, h)
-        self._apply_stage_region(w, h)
-        _invalidate_hwnd(self.wv_hwnd)
+        with self._lock:
+            x, y, w, h = self._stage_rect()
+            want_top = self._want_topmost()
+            self._rect = (int(x), int(y), int(w), int(h))
+
+        def _do():
+            if not self.hwnd:
+                return
+            if self._is_topmost is None or bool(self._is_topmost) != bool(want_top):
+                core.set_window_rect(self.hwnd, x, y, w, h, insert_after=bool(want_top))
+                self._is_topmost = bool(want_top)
+            else:
+                core.set_window_rect(self.hwnd, x, y, w, h, insert_after=None)
+            self._sync_child_bounds_ui(w, h)
+            self._apply_stage_region_ui(w, h)
+            core.invalidate_hwnd(self.wv_hwnd)
+
+        self._run_on_ui(_do, sync=False)
         self._dirty = True
         if save:
             self.backend.persist()
@@ -595,19 +457,30 @@ class LiquidGlassApp:
     def _strip_stage(self):
         return self.backend.dock_edge in DOCK_EDGES and self.stage in ("peek", "probe")
 
-    def _apply_native_material(self):
-        """按当前材质启用 / 关闭真实毛玻璃（WCA 纯黑低透 Acrylic vs ACCENT_DISABLED）。"""
+    def _apply_native_material_ui(self):
         if not self.hwnd:
             return
-        if self.hwnd != self._dwm_inited_hwnd:
-            _init_dwm_attrs(self.hwnd, 1 if self._strip_stage() else 2)
-            self._dwm_inited_hwnd = self.hwnd
         corner = 1 if self._strip_stage() else 2
+        if self.hwnd != self._dwm_inited_hwnd:
+            core.init_dwm_attrs(self.hwnd, corner)
+            self._dwm_inited_hwnd = self.hwnd
         if self.backend.material_mode == core.MATERIAL_LIQUID:
-            self._acrylic_ok = bool(_apply_dwm_glass(self.hwnd, True, corner))
+            self._acrylic_ok = bool(core.apply_dwm_glass(self.hwnd, True, corner))
         else:
-            _apply_dwm_glass(self.hwnd, False, corner)
+            core.apply_dwm_glass(self.hwnd, False, corner)
             self._acrylic_ok = False
+
+    def _apply_native_material(self):
+        self._run_on_ui(self._apply_native_material_ui, sync=False)
+
+    def _apply_taskbar_style(self):
+        hide = bool(self.backend.hide_taskbar)
+
+        def _do():
+            core.set_toolwindow_style(self.hwnd, hide)
+            self._apply_native_material_ui()
+
+        self._run_on_ui(_do, sync=False)
 
     # ------------------------------------------------------------------
     # 创建 pywebview 窗口（frameless + transparent）
@@ -623,14 +496,20 @@ class LiquidGlassApp:
             else self._stage_rect()
 
     def _create_window(self):
-        x, y, w, h = self._initial_rect()
-        self._rect = (int(x), int(y), int(w), int(h))
+        x_phys, y_phys, w_phys, h_phys = self._initial_rect()
+        self._rect = (int(x_phys), int(y_phys), int(w_phys), int(h_phys))
+        s = self._dpi_scale((x_phys, y_phys))
+        # pywebview WinForms create_window 会对传入坐标和宽高再乘以 _scale，此处传逻辑像素
+        x_dip = int(round(x_phys / s))
+        y_dip = int(round(y_phys / s))
+        w_dip = max(1, int(round(w_phys / s)))
+        h_dip = max(1, int(round(h_phys / s)))
         icon = ICON_FILE if os.path.isfile(ICON_FILE) else None
         self.window = webview.create_window(
             APP_TITLE,
             url=self.ui_file,
             js_api=JsApi(self),
-            width=int(w), height=int(h), x=int(x), y=int(y),
+            width=w_dip, height=h_dip, x=x_dip, y=y_dip,
             frameless=True, transparent=True, resizable=False,
             shadow=False,
             on_top=bool(self._want_topmost()),
@@ -643,15 +522,136 @@ class LiquidGlassApp:
         self.window.events.closed += self._on_closed
         self._icon_path = icon
 
+    # ------------------------------------------------------------------
+    # 系统托盘图标（WinForms NotifyIcon，UI 线程创建与释放）
+    # ------------------------------------------------------------------
+    def _setup_tray_ui(self, form):
+        if self._tray_icon is not None:
+            return
+        try:
+            from System.Windows.Forms import ContextMenuStrip, NotifyIcon, ToolStripMenuItem, ToolStripSeparator
+            from System.Drawing import Icon
+            menu = ContextMenuStrip()
+
+            def _safe_tray(cb):
+                try:
+                    cb()
+                except Exception:
+                    self._log_exc("tray")
+
+            def _add(text, cb, checkable=False):
+                mi = ToolStripMenuItem(text)
+                mi.CheckOnClick = False
+                if checkable:
+                    mi.CheckState = mi.CheckState
+                mi.Click += lambda _s, _e: _safe_tray(cb)
+                menu.Items.Add(mi)
+                return mi
+
+            self._tray_items["show"] = _add("显示 / 展开仪表盘", self._tray_show_dashboard)
+            self._tray_items["refresh"] = _add("立即刷新额度", self.refresh_live_now)
+            self._tray_items["collapse"] = _add("折叠 / 展开", self.toggle_collapse)
+            menu.Items.Add(ToolStripSeparator())
+            self._tray_items["hide_taskbar"] = _add("隐藏任务栏图标", self._tray_toggle_taskbar)
+            self._tray_items["autostart"] = _add("开机自动启动", self._tray_toggle_autostart)
+            menu.Items.Add(ToolStripSeparator())
+            self._tray_items["settings"] = _add("设置…", self._tray_open_settings)
+            self._tray_items["quit"] = _add("退出", self.request_close)
+
+            def _on_menu_opening(_s, _e):
+                try:
+                    self._tray_items["hide_taskbar"].Checked = bool(self.backend.hide_taskbar)
+                    self._tray_items["autostart"].Checked = bool(core.get_autostart_enabled())
+                except Exception:
+                    pass
+
+            menu.Opening += _on_menu_opening
+
+            ni = NotifyIcon()
+            ni.Text = APP_TITLE
+            if self._icon_path and os.path.isfile(self._icon_path):
+                ni.Icon = Icon(self._icon_path)
+            elif form.Icon is not None:
+                ni.Icon = form.Icon
+            ni.ContextMenuStrip = menu
+
+            def _on_mouse_up(_s, e):
+                try:
+                    from System.Windows.Forms import MouseButtons
+                    if e.Button == MouseButtons.Left:
+                        _safe_tray(self._tray_show_dashboard)
+                except Exception:
+                    self._log_exc("tray")
+
+            ni.MouseUp += _on_mouse_up
+            ni.DoubleClick += lambda _s, _e: _safe_tray(self._tray_show_dashboard)
+            ni.Visible = True
+            self._tray_menu = menu
+            self._tray_icon = ni
+        except Exception:
+            self._log_exc("setup_tray")
+
+    def _dispose_tray_ui(self):
+        ni = self._tray_icon
+        menu = self._tray_menu
+        self._tray_icon = None
+        self._tray_menu = None
+        self._tray_items.clear()
+        if ni is not None:
+            try:
+                ni.Visible = False
+                ni.Dispose()
+            except Exception:
+                pass
+        if menu is not None:
+            try:
+                menu.Dispose()
+            except Exception:
+                pass
+
+    def _tray_show_dashboard(self):
+        if self.backend.dock_edge in DOCK_EDGES:
+            self.expand_to_card()
+        elif self.backend.collapsed:
+            self.toggle_collapse()
+
+        def _focus():
+            if not self.hwnd:
+                return
+            try:
+                import ctypes
+                ctypes.windll.user32.ShowWindow(ctypes.c_void_p(int(self.hwnd)), core.SW_SHOW)
+                ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(int(self.hwnd)))
+            except Exception:
+                pass
+
+        self._run_on_ui(_focus, sync=False)
+
+    def _tray_toggle_taskbar(self):
+        with self._lock:
+            self.backend.hide_taskbar = not self.backend.hide_taskbar
+            self.backend.persist_locked()
+        self._apply_taskbar_style()
+        threading.Thread(target=self._push_settings, daemon=True, name="qt-push-set").start()
+
+    def _tray_toggle_autostart(self):
+        cur = core.get_autostart_enabled()
+        core.set_autostart_enabled(not cur)
+        threading.Thread(target=self._push_settings, daemon=True, name="qt-push-set").start()
+
+    def _tray_open_settings(self):
+        self._tray_show_dashboard()
+        self._eval_js_async("window.__qtOpenSettings && window.__qtOpenSettings('appearance')")
+
     def _on_before_show(self, window):
-        """GUI 线程同步回调：在窗口首次显示前完成透明 WebView2 + 黑色窗体底 + DWM Acrylic。"""
+        """GUI 线程同步回调：透明 WebView2 + 黑色窗体底 + DWM Acrylic + 托盘 + 任务栏风格。"""
         try:
             from System.Drawing import Color, Size
-            from System.Windows.Forms import FormBorderStyle, DockStyle
+            from System.Windows.Forms import ControlStyles, DockStyle, FormBorderStyle
+            from System.Reflection import BindingFlags
             form = window.native
             self.form = form
             self.hwnd = form.Handle.ToInt32()
-            # 始终无边框 + WebView2 Dock=Fill 严格铺满窗口
             try:
                 form.FormBorderStyle = getattr(FormBorderStyle, "None")
             except Exception:
@@ -664,65 +664,52 @@ class LiquidGlassApp:
                 self.wv_hwnd = form.webview.Handle.ToInt32()
             except Exception:
                 self.wv_hwnd = None
-            # 允许灵动岛（36px）/ 探头（10px）/ 侧边 HUD（62px）等极小窗口尺寸
             try:
                 form.MinimumSize = Size(1, 1)
             except Exception:
                 pass
-            # 宿主 Form 开启透明背景支持（避免把毛玻璃抠成实色/锯齿）
             try:
-                from System.Windows.Forms import ControlStyles
-                from System.Reflection import BindingFlags
                 mi = form.GetType().GetMethod(
                     "SetStyle", BindingFlags.Instance | BindingFlags.NonPublic)
                 if mi is not None:
                     mi.Invoke(form, [ControlStyles.SupportsTransparentBackColor, True])
             except Exception:
                 pass
-            # WebView2 背景必须为 ARGB(0,0,0,0) 透明黑；Form 底为黑色以透出毛玻璃
             form.BackColor = Color.FromArgb(0, 0, 0)
             form.webview.DefaultBackgroundColor = Color.FromArgb(0, 0, 0, 0)
             want_top = bool(self._want_topmost())
             form.TopMost = want_top
             self._is_topmost = want_top
-            _init_dwm_attrs(self.hwnd, 1 if self._strip_stage() else 2)
-            self._dwm_inited_hwnd = self.hwnd
-            self._apply_native_material()
+            self._apply_native_material_ui()
             x, y, w, h = self._rect
-            self._sync_child_bounds(w, h)
-            self._apply_stage_region(w, h)
+            core.set_window_rect(self.hwnd, x, y, w, h, insert_after=want_top)
+            self._sync_child_bounds_ui(w, h)
+            self._apply_stage_region_ui(w, h)
+            if self.backend.hide_taskbar:
+                core.set_toolwindow_style(self.hwnd, True)
+            self._setup_tray_ui(form)
         except Exception:
             self._log_exc("before_show")
 
     def _ensure_transparent_host(self):
-        """WebView2 初始化完成后再次锁定：无边框、Dock=Fill、透明背景 ARGB(0,0,0,0)。"""
-        form = self.form
-        if form is None:
-            return
-        try:
-            from System import Action
-
-            def apply():
-                try:
-                    from System.Drawing import Color
-                    from System.Windows.Forms import FormBorderStyle, DockStyle
-                    form.FormBorderStyle = getattr(FormBorderStyle, "None")
-                    form.webview.Dock = DockStyle.Fill
-                    form.BackColor = Color.FromArgb(0, 0, 0)
-                    form.webview.DefaultBackgroundColor = Color.FromArgb(0, 0, 0, 0)
-                except Exception:
-                    pass
-
-            form.Invoke(Action(apply))
+        def apply():
+            form = self.form
+            if form is None:
+                return
             try:
+                from System.Drawing import Color
+                from System.Windows.Forms import DockStyle, FormBorderStyle
+                form.FormBorderStyle = getattr(FormBorderStyle, "None")
+                form.webview.Dock = DockStyle.Fill
+                form.BackColor = Color.FromArgb(0, 0, 0)
+                form.webview.DefaultBackgroundColor = Color.FromArgb(0, 0, 0, 0)
                 self.wv_hwnd = form.webview.Handle.ToInt32()
             except Exception:
                 pass
-        except Exception:
-            pass
+
+        self._run_on_ui(apply, sync=True)
 
     def _on_loaded(self, window):
-        """页面加载完成（独立线程）：再次锁定 WebView2 透明通道并同步毛玻璃与几何。"""
         try:
             if self.form is None and getattr(window, "native", None) is not None:
                 self.form = window.native
@@ -737,6 +724,8 @@ class LiquidGlassApp:
 
     def _on_closing(self):
         self.closing = True
+        self._run_on_ui(self._dispose_tray_ui, sync=False, allow_closing=True)
+        self.backend.shutdown()
         try:
             self.backend.persist()
         except Exception:
@@ -745,9 +734,11 @@ class LiquidGlassApp:
 
     def _on_closed(self):
         self.closing = True
+        self._dispose_tray_ui()
+        self.backend.shutdown()
 
     # ------------------------------------------------------------------
-    # 状态推送 / 主循环
+    # 状态推送 / 主循环（精简秒级负载）
     # ------------------------------------------------------------------
     def _window_state(self):
         rect = self._rect or self._initial_rect()
@@ -766,32 +757,48 @@ class LiquidGlassApp:
             "card_height": int(self.backend.win_h),
             "collapsed": bool(self.backend.collapsed),
             "topmost": bool(self.backend.topmost_effective()),
+            "hide_taskbar": bool(self.backend.hide_taskbar),
             "acrylic": bool(self._acrylic_ok),
             "dragging": bool(self.dragging),
             "resizing": bool(self.resizing),
             "modal": bool(self.modal_open),
-            "dock_size": [int(self._peek_size[0]), int(self._peek_size[1])],
+            "dock_size": [int(self._peek_size_dip[0]), int(self._peek_size_dip[1])],
         }
 
-    def state_payload(self):
+    def state_payload(self, include_settings=False):
         snap = self.backend.snapshot()
         snap["window_state"] = self._window_state()
-        snap["settings"] = self.backend.get_settings()
+        if include_settings:
+            snap["settings"] = self.backend.get_settings()
         return snap
 
     def api_ready(self):
         self._page_ready = True
         self._dirty = False
-        return self.state_payload()
+        return self.state_payload(include_settings=True)
 
     def _push_state(self):
-        if not self._page_ready or self.window is None:
+        if not self._page_ready or self.window is None or self.closing:
             return
         try:
-            payload = self.state_payload()
+            payload = self.state_payload(include_settings=False)
             js = "window.__qtApply && window.__qtApply(%s)" % json.dumps(
-                payload, ensure_ascii=False)
+                payload, ensure_ascii=True)
             self.window.evaluate_js(js)
+        except Exception:
+            pass
+
+    def _push_settings(self):
+        if not self._page_ready or self.window is None or self.closing:
+            return
+        try:
+            settings = self.backend.get_settings()
+            js = "window.__qtApplySettings && window.__qtApplySettings(%s)" % json.dumps(
+                settings, ensure_ascii=True)
+            if self.form is not None and not self.form.InvokeRequired:
+                self._eval_js_async(js)
+            else:
+                self.window.evaluate_js(js)
         except Exception:
             pass
 
@@ -819,24 +826,60 @@ class LiquidGlassApp:
                 time.sleep(0.2)
 
     # ------------------------------------------------------------------
+    # 手动刷新 / 置顶 / 重置位置
+    # ------------------------------------------------------------------
+    def refresh_live_now(self):
+        self.backend.request_live_now()
+        self.backend.request_activity_now()
+        self._dirty = True
+        return True
+
+    def toggle_topmost(self):
+        with self._lock:
+            self.backend.user_topmost = not self.backend.user_topmost
+            self.backend.persist_locked()
+        self._apply_geometry()
+        self._push_settings()
+        return bool(self.backend.topmost_effective())
+
+    def reset_position(self):
+        vx, vy, vw, vh = core.virtual_screen_bounds(None)
+        s = core.dpi_scale_for_point(vx + vw - 80, vy + 80)
+        with self._lock:
+            self.backend.dock_edge = "none"
+            self.backend.dock_offset = 0
+            self.backend.collapsed = False
+            self.backend.win_w = core.WIN_W
+            self.backend.win_h = core.WIN_DEFAULT_H
+            cw, _ch = self._card_size_phys(s)
+            self.backend.card_x = vx + vw - cw - int(round(48 * s))
+            self.backend.card_y = vy + int(round(72 * s))
+            self.stage = "card"
+            self.magnet_edge = None
+            self.backend.persist_locked()
+        self._reset_hover_timers()
+        self._apply_geometry()
+        self._push_settings()
+        return True
+
+    # ------------------------------------------------------------------
     # 三向边缘吸附：悬停展开 / 收起状态机
     # ------------------------------------------------------------------
     def _reset_hover_timers(self):
         with self._hover_lock:
-            self._inside_since = None
             self._expand_since = None
             self._collapse_since = None
             self._wake_since = None
 
     def _pointer_inside(self, rect):
-        pos = _get_cursor_pos()
+        pos = core.get_cursor_pos()
         if not pos or not rect:
             return False
         x, y, w, h = rect
         return x <= pos[0] < x + w and y <= pos[1] < y + h
 
     def _pointer_inside_hover_zone(self):
-        cur = _get_window_rect(self.hwnd) if self.hwnd else self._rect
+        cur = core.get_window_rect(self.hwnd) if self.hwnd else self._rect
         if self._pointer_inside(cur):
             return True
         if self.stage == "card" and self.backend.dock_edge in DOCK_EDGES:
@@ -881,7 +924,6 @@ class LiquidGlassApp:
                         self._wake_since = None
                     self._enter_dock_stage("peek")
             return
-        # stage == "peek"
         with self._hover_lock:
             self._wake_since = None
             if not inside:
@@ -935,13 +977,31 @@ class LiquidGlassApp:
         self._dirty = True
 
     def set_modal_open(self, opened):
-        self.modal_open = bool(opened)
-        if opened:
-            self._reset_hover_timers()
-            if self.backend.dock_edge in DOCK_EDGES and self.stage != "card":
-                self.expand_to_card()
-        else:
-            self._reset_hover_timers()
+        opened = bool(opened)
+        need_geom = False
+        with self._lock:
+            self.modal_open = opened
+            if opened:
+                self._reset_hover_timers()
+                if self.backend.dock_edge in DOCK_EDGES and self.stage != "card":
+                    self.stage = "card"
+                    need_geom = True
+                # 仅设置临时覆盖高度，绝不修改 backend.win_h 以免保存设置时污染 data.json
+                if not self.backend.collapsed and self.backend.win_h < 440:
+                    mon = self._monitor_for_card()
+                    s = self._monitor_scale(mon)
+                    work_h_dip = max(440, int((mon["work"][3] - mon["work"][1]) / s) - 24)
+                    self._modal_override_h = min(max(int(self.backend.win_h), 460), work_h_dip)
+                    need_geom = True
+                else:
+                    self._modal_override_h = None
+            else:
+                self._reset_hover_timers()
+                if self._modal_override_h is not None:
+                    self._modal_override_h = None
+                    need_geom = True
+        if need_geom:
+            self._apply_geometry()
         self._dirty = True
 
     def report_dock_size(self, w, h):
@@ -956,21 +1016,49 @@ class LiquidGlassApp:
             return
         edge = self.backend.dock_edge
         if edge == "top":
-            nw = max(core.PEEK_TOP_MIN_W, min(1600, int(round(w))))
+            nw = max(240, min(1600, int(round(w))))
             nh = PEEK_TOP_H
         else:
             nw = PEEK_SIDE_W
-            nh = max(240, min(1000, int(round(h))))
+            nh = max(120, min(1000, int(round(h))))
         with self._lock:
-            if (nw, nh) == self._peek_size:
+            if (nw, nh) == self._peek_size_dip:
                 return
-            self._peek_size = (nw, nh)
+            self._peek_size_dip = (nw, nh)
         if self.stage in ("peek", "probe") and not self.dragging:
             self._apply_geometry()
         self._dirty = True
 
     # ------------------------------------------------------------------
-    # 标题栏拖拽 / 预览条直接拖动（Win32 原生全局鼠标跟随）
+    # 合并实时窗口矩形更新（UI 线程安全，避免 BeginInvoke 堆积）
+    # ------------------------------------------------------------------
+    def _set_rect_live(self, x, y, w, h, topmost):
+        with self._live_rect_lock:
+            self._pending_live_rect = (int(x), int(y), int(w), int(h), bool(topmost))
+            if self._live_rect_scheduled:
+                return
+            self._live_rect_scheduled = True
+        self._rect = (int(x), int(y), int(w), int(h))
+
+        def _flush():
+            with self._live_rect_lock:
+                req = self._pending_live_rect
+                self._pending_live_rect = None
+                self._live_rect_scheduled = False
+            if req is None or not self.hwnd:
+                return
+            rx, ry, rw, rh, want_top = req
+            if self._is_topmost is None or bool(self._is_topmost) != want_top:
+                core.set_window_rect(self.hwnd, rx, ry, rw, rh, insert_after=want_top)
+                self._is_topmost = want_top
+            else:
+                core.set_window_rect(self.hwnd, rx, ry, rw, rh, insert_after=None)
+            self._sync_child_bounds_ui(rw, rh)
+
+        self._run_on_ui(_flush, sync=False)
+
+    # ------------------------------------------------------------------
+    # 标题栏拖拽 / 预览条直接拖动（Win32 全局鼠标跟随 + 高 DPI + 挣脱抑制）
     # ------------------------------------------------------------------
     def begin_drag(self):
         if self.dragging or self.resizing is not None or self.hwnd is None:
@@ -980,8 +1068,9 @@ class LiquidGlassApp:
         threading.Thread(target=self._drag_loop, daemon=True, name="qt-drag").start()
 
     def _store_dock_offset_from_window(self, wx, wy, ww, wh, edge, mon):
+        s = self._monitor_scale(mon)
         l, t, r, b = mon["work"]
-        cw, ch = self._card_size()
+        cw, ch = self._card_size_phys(s)
         if edge == "top":
             card_x = (wx + ww / 2.0) - cw / 2.0
             max_off = max(0, (r - l) - cw)
@@ -1007,8 +1096,8 @@ class LiquidGlassApp:
         edge0 = self.backend.dock_edge
         stage0 = self.stage
         try:
-            start_pt = _get_cursor_pos()
-            rect = _get_window_rect(hwnd)
+            start_pt = core.get_cursor_pos()
+            rect = core.get_window_rect(hwnd)
             if not start_pt or not rect:
                 return
             cx0, cy0 = start_pt
@@ -1020,14 +1109,12 @@ class LiquidGlassApp:
             snapped = None
             snap_work = None
             snap_cx = snap_cy = 0
+            suppressed_edge = None
             orig_mon = core.monitor_rects_at(
                 x0 + w0 / 2.0, y0 + h0 / 2.0, None) if docked else None
 
-            while True:
-                down = _mouse_down()
-                if not down:
-                    break
-                pt = _get_cursor_pos()
+            while core.mouse_down():
+                pt = core.get_cursor_pos()
                 if pt is None:
                     break
                 cx, cy = pt
@@ -1038,16 +1125,16 @@ class LiquidGlassApp:
                     time.sleep(0.008)
                     continue
 
-                # ---- 吸附态预览条 / 探头直接拖动：沿边滑动，向内 >36px 挣脱 ----
                 if docked and not detached and stage0 in ("peek", "probe"):
                     edge = edge0
                     mon = core.monitor_rects_at(wx + w0 / 2.0, wy + h0 / 2.0, None)
+                    s = self._monitor_scale(mon)
                     l, t, r, b = mon["work"]
                     inward = dy if edge == "top" else (dx if edge == "left" else -dx)
-                    if inward > DOCK_UNDOCK_DIST:
-                        cw, ch = self._card_size()
+                    if inward > DOCK_UNDOCK_DIST * s:
+                        cw, ch = self._card_size_phys(s)
                         nxp = int(cx - cw / 2.0)
-                        nyp = int(cy - 18)
+                        nyp = int(cy - int(round(18 * s)))
                         nxp = max(l, min(nxp, max(l, r - cw)))
                         nyp = max(t, min(nyp, max(t, b - ch)))
                         with self._lock:
@@ -1057,11 +1144,12 @@ class LiquidGlassApp:
                             self.magnet_edge = None
                         docked = False
                         detached = True
+                        suppressed_edge = edge
                         x0, y0, w0, h0 = nxp, nyp, cw, ch
                         wx, wy = nxp, nyp
                         cx0, cy0 = cx, cy
                         self._set_rect_live(nxp, nyp, cw, ch, self.backend.topmost_effective())
-                        self._apply_stage_region(cw, ch)
+                        self._run_on_ui(lambda: self._apply_stage_region_ui(cw, ch), sync=False)
                         self._dirty = True
                         continue
                     if edge == "top":
@@ -1077,22 +1165,20 @@ class LiquidGlassApp:
                         wx, wy = nx, ny
                         self._set_rect_live(nx, ny, w0, h0, True)
                         self._store_dock_offset_from_window(nx, ny, w0, h0, edge, mon)
-                    if not down:
-                        break
                     time.sleep(0.008)
                     continue
 
-                # ---- 吸附态展开卡片拖动：向内 >36px 脱离，否则贴边滑动 ----
                 if docked and not detached and stage0 == "card":
                     edge = edge0
-                    cw, ch = self._card_size()
                     mon = orig_mon
+                    s = self._monitor_scale(mon)
+                    cw, ch = self._card_size_phys(s)
                     l, t, r, b = mon["work"]
                     cand_x = x0 + dx
                     cand_y = y0 + dy
                     inward = ((cand_y - t) if edge == "top" else
                               ((cand_x - l) if edge == "left" else (r - (cand_x + cw))))
-                    if inward > DOCK_UNDOCK_DIST:
+                    if inward > DOCK_UNDOCK_DIST * s:
                         nxp = max(l, min(int(round(cand_x)), max(l, r - cw)))
                         nyp = max(t, min(int(round(cand_y)), max(t, b - ch)))
                         with self._lock:
@@ -1102,11 +1188,12 @@ class LiquidGlassApp:
                             self.magnet_edge = None
                         docked = False
                         detached = True
+                        suppressed_edge = edge
                         x0, y0, w0, h0 = nxp, nyp, cw, ch
                         wx, wy = nxp, nyp
                         cx0, cy0 = cx, cy
                         self._set_rect_live(nxp, nyp, cw, ch, self.backend.topmost_effective())
-                        self._apply_stage_region(cw, ch)
+                        self._run_on_ui(lambda: self._apply_stage_region_ui(cw, ch), sync=False)
                         self._dirty = True
                         continue
                     if edge == "top":
@@ -1122,26 +1209,23 @@ class LiquidGlassApp:
                         wx, wy = nx, ny
                         self._set_rect_live(nx, ny, w0, h0, True)
                         self._store_dock_offset_from_window(nx, ny, w0, h0, edge, orig_mon)
-                    if not down:
-                        break
                     time.sleep(0.008)
                     continue
 
-                # ---- 自由拖动（含普通卡片 / 已挣脱吸附） ----
+                # 自由拖动（含普通卡片 / 已挣脱吸附）
                 cand_x = x0 + dx
                 cand_y = y0 + dy
                 mon = core.monitor_rects_at(cand_x + w0 / 2.0, cand_y + h0 / 2.0, None)
+                s = self._monitor_scale(mon)
                 l, t, r, b = mon["work"]
-                allow_snap = bool(self.backend.dock_auto_snap)
-                if allow_snap:
+                snap_px = DOCK_SNAP_DIST * s
+                undock_px = DOCK_UNDOCK_DIST * s
+                if bool(self.backend.dock_auto_snap):
                     if snapped is not None:
-                        if snapped == "top":
-                            esc = cy - snap_cy
-                        elif snapped == "left":
-                            esc = cx - snap_cx
-                        else:
-                            esc = snap_cx - cx
-                        if esc > DOCK_UNDOCK_DIST:
+                        esc = (cy - snap_cy) if snapped == "top" else (
+                            (cx - snap_cx) if snapped == "left" else (snap_cx - cx))
+                        if esc > undock_px:
+                            suppressed_edge = snapped
                             snapped = None
                             snap_work = None
                             if self.magnet_edge is not None:
@@ -1152,7 +1236,11 @@ class LiquidGlassApp:
                                  ("left", abs(cand_x - l)),
                                  ("right", abs((cand_x + w0) - r)))
                         e_near, d_near = min(cands, key=lambda kv: kv[1])
-                        if d_near <= DOCK_SNAP_DIST:
+                        if suppressed_edge is not None:
+                            sup_d = dict(cands).get(suppressed_edge, 9999)
+                            if sup_d > undock_px:
+                                suppressed_edge = None
+                        if d_near <= snap_px and e_near != suppressed_edge:
                             snapped = e_near
                             snap_work = mon
                             snap_cx, snap_cy = cx, cy
@@ -1178,20 +1266,18 @@ class LiquidGlassApp:
                 if nx != wx or ny != wy:
                     wx, wy = nx, ny
                     self._set_rect_live(nx, ny, w0, h0, self.backend.topmost_effective())
-                if not down:
-                    break
                 time.sleep(0.008)
 
-            # ---------------- 松手结算 ----------------
+            # 松手结算
             if not moved:
-                # 纯点击：单击吸附态灵动岛 / 探头展开完整仪表盘
                 if docked and stage0 in ("peek", "probe"):
                     self.expand_to_card()
                 return
             if snapped is not None and snap_work is not None:
                 edge = snapped
+                s = self._monitor_scale(snap_work)
                 sl, st, sr, sb = snap_work["work"]
-                cw, ch = self._card_size()
+                cw, ch = self._card_size_phys(s)
                 if edge == "top":
                     off = wx - sl
                     max_off = max(0, (sr - sl) - cw)
@@ -1209,16 +1295,12 @@ class LiquidGlassApp:
                 self._apply_geometry()
                 self.backend.persist()
             elif docked and not detached:
-                # 仍处于吸附态（沿边滑动 / 轻微移动）
-                edge = edge0
-                mon = orig_mon
-                self._store_dock_offset_from_window(wx, wy, w0, h0, edge, mon)
+                self._store_dock_offset_from_window(wx, wy, w0, h0, edge0, orig_mon)
                 with self._lock:
                     self.stage = stage0
                 self._apply_geometry()
                 self.backend.persist()
             else:
-                # 自由卡片落点
                 with self._lock:
                     self.backend.card_x, self.backend.card_y = wx, wy
                     if not docked:
@@ -1234,23 +1316,13 @@ class LiquidGlassApp:
             self.dragging = False
             self._dirty = True
             try:
-                if self._page_ready and self.window is not None:
+                if self._page_ready and self.window is not None and not self.closing:
                     self.window.evaluate_js("window.__qtDragEnd && window.__qtDragEnd()")
             except Exception:
                 pass
 
-    def _set_rect_live(self, x, y, w, h, topmost):
-        want_top = bool(topmost)
-        if self._is_topmost is None or bool(self._is_topmost) != want_top:
-            _set_window_rect(self.hwnd, x, y, w, h, insert_after=want_top)
-            self._is_topmost = want_top
-        else:
-            _set_window_rect(self.hwnd, x, y, w, h, insert_after=None)
-        self._rect = (int(x), int(y), int(w), int(h))
-        self._sync_child_bounds(w, h)
-
     # ------------------------------------------------------------------
-    # 八方向缩放
+    # 八方向缩放（高 DPI + 可见工作区钳制 + 零冗余 JS 推送）
     # ------------------------------------------------------------------
     def begin_resize(self, zone):
         if zone not in ("n", "s", "e", "w", "nw", "ne", "sw", "se"):
@@ -1263,6 +1335,7 @@ class LiquidGlassApp:
             return False
         self.resizing = zone
         self._reset_hover_timers()
+        self._dirty = True
         threading.Thread(target=self._resize_loop, args=(zone,), daemon=True,
                          name="qt-resize").start()
         return True
@@ -1270,51 +1343,56 @@ class LiquidGlassApp:
     def _resize_loop(self, zone):
         hwnd = self.hwnd
         try:
-            start_pt = _get_cursor_pos()
-            rect = _get_window_rect(hwnd)
+            start_pt = core.get_cursor_pos()
+            rect = core.get_window_rect(hwnd)
             if not start_pt or not rect:
                 return
             cx0, cy0 = start_pt
             x0, y0, w0, h0 = rect
             nx, ny, nw, nh = x0, y0, w0, h0
-            # 以发起缩放时的窗口定位为基准，避免每帧累计误差
+            mon = core.monitor_rects_at(x0 + w0 / 2.0, y0 + h0 / 2.0, None)
+            s = self._monitor_scale(mon)
+            l, t, r, b = mon["work"]
+            min_w = int(round(WIN_MIN_W * s))
+            max_w = min(int(round(WIN_MAX_W * s)), max(min_w, r - l))
+            min_h = int(round(WIN_MIN_H * s))
+            max_h = min(int(round(WIN_MAX_H * s)), max(min_h, b - t))
             right_edge = x0 + w0
             bottom_edge = y0 + h0
-            while True:
-                if not _mouse_down():
-                    break
-                pt = _get_cursor_pos()
+
+            while core.mouse_down():
+                pt = core.get_cursor_pos()
                 if pt is not None:
                     dx = pt[0] - cx0
                     dy = pt[1] - cy0
                     if "w" in zone:
-                        nx = min(max(x0 + dx, right_edge - WIN_MAX_W), right_edge - WIN_MIN_W)
+                        nx = min(max(x0 + dx, max(l, right_edge - max_w)), right_edge - min_w)
                         nw = right_edge - nx
                     elif "e" in zone:
                         nx = x0
-                        nw = min(max(w0 + dx, WIN_MIN_W), WIN_MAX_W)
+                        nw = min(max(w0 + dx, min_w), min(max_w, r - x0))
                     else:
                         nx, nw = x0, w0
                     if "n" in zone:
-                        ny = min(max(y0 + dy, bottom_edge - WIN_MAX_H), bottom_edge - WIN_MIN_H)
+                        ny = min(max(y0 + dy, max(t, bottom_edge - max_h)), bottom_edge - min_h)
                         nh = bottom_edge - ny
                     elif "s" in zone:
                         ny = y0
-                        nh = min(max(h0 + dy, WIN_MIN_H), WIN_MAX_H)
+                        nh = min(max(h0 + dy, min_h), min(max_h, b - y0))
                     else:
                         ny, nh = y0, h0
                     if (nx, ny, nw, nh) != (self._rect or (x0, y0, w0, h0)):
                         self._set_rect_live(nx, ny, nw, nh, self.backend.user_topmost)
-                        self._dirty = True
                 time.sleep(0.008)
-            # 落盘最终尺寸与位置
+
+            # 逻辑像素落盘
             with self._lock:
-                self.backend.win_w = int(nw)
-                self.backend.win_h = int(nh)
+                self.backend.win_w = max(WIN_MIN_W, min(WIN_MAX_W, int(round(nw / s))))
+                self.backend.win_h = max(WIN_MIN_H, min(WIN_MAX_H, int(round(nh / s))))
                 self.backend.card_x = int(nx)
                 self.backend.card_y = int(ny)
             self.backend.persist()
-            self._apply_stage_region(nw, nh)
+            self._run_on_ui(lambda: self._apply_stage_region_ui(nw, nh), sync=False)
         except Exception:
             self._log_exc("resize")
         finally:
@@ -1363,16 +1441,16 @@ class LiquidGlassApp:
             old_edge = self.backend.dock_edge
             old_mode = self.backend.dock_display_mode
             old_material = self.backend.material_mode
-            old_topmost = self.backend.topmost_effective()
+            old_hide_tb = self.backend.hide_taskbar
             if self.stage == "card" and old_edge not in DOCK_EDGES and self._rect:
-                # 自由卡片：记录当前真实位置用于推导吸附偏移
                 self.backend.card_x, self.backend.card_y = self._rect[0], self._rect[1]
             self.backend.update_settings(payload)
             new_edge = self.backend.dock_edge
             with self._lock:
                 if new_edge in DOCK_EDGES:
                     if old_edge not in DOCK_EDGES:
-                        cw, ch = self._card_size()
+                        s = self._dpi_scale((self.backend.card_x, self.backend.card_y))
+                        cw, ch = self._card_size_phys(s)
                         mon = core.monitor_rects_at(
                             self.backend.card_x + cw / 2.0,
                             self.backend.card_y + ch / 2.0, None)
@@ -1395,19 +1473,19 @@ class LiquidGlassApp:
                     if old_edge in DOCK_EDGES:
                         self.backend.card_x, self.backend.card_y = self._clamp_card_pos(
                             self.backend.card_x, self.backend.card_y)
-                        self.stage = "card"
-                    else:
-                        self.stage = "card"
+                    self.stage = "card"
             self._reset_hover_timers()
             if self.backend.material_mode != old_material:
                 self._apply_native_material()
+            if self.backend.hide_taskbar != old_hide_tb:
+                self._apply_taskbar_style()
             self._apply_geometry()
             self.backend.persist()
             self._dirty = True
-            return self.state_payload()
+            return self.state_payload(include_settings=True)
         except Exception:
             self._log_exc("save_settings")
-            return self.state_payload()
+            return self.state_payload(include_settings=True)
 
     # ------------------------------------------------------------------
     # 生命周期
@@ -1415,6 +1493,8 @@ class LiquidGlassApp:
     def request_close(self):
         def _close():
             self.closing = True
+            self._run_on_ui(self._dispose_tray_ui, sync=True, allow_closing=True)
+            self.backend.shutdown()
             try:
                 self.backend.persist()
             except Exception:
@@ -1425,6 +1505,7 @@ class LiquidGlassApp:
                     self.window.destroy()
             except Exception:
                 pass
+
         threading.Thread(target=_close, daemon=True, name="qt-close").start()
 
     def start(self, func=None):
@@ -1435,8 +1516,19 @@ class LiquidGlassApp:
 
 
 def main():
-    app = LiquidGlassApp()
-    app.start()
+    allow_multi = "--allow-multi" in sys.argv[1:]
+    guard = None
+    if not allow_multi:
+        guard = core.SingleInstanceGuard()
+        if not guard.acquired:
+            core.focus_existing_window(APP_TITLE)
+            return
+    try:
+        app = LiquidGlassApp()
+        app.start()
+    finally:
+        if guard is not None:
+            guard.release()
 
 
 if __name__ == "__main__":

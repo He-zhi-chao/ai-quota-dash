@@ -105,7 +105,7 @@ body.edge-right.stage-peek #app,
 body.edge-right.stage-probe #app{border-radius:12px 0 0 12px;}
 body.stage-probe #app{border-radius:0 0 6px 6px;}
 body.edge-left.stage-probe #app{border-radius:0 6px 6px 0;}
-body.edge-right.stage-probe #app{border-radius:0 6px 6px 0;}
+body.edge-right.stage-probe #app{border-radius:6px 0 0 6px;}
 
 .view{position:absolute;inset:0;z-index:1;}
 .view-card{display:flex;flex-direction:column;border-radius:14px;overflow:hidden;}
@@ -142,6 +142,8 @@ body.edge-right #app.anim-enter{animation-name:glassInRight;}
 .icon-btn:hover{background:rgba(255,255,255,.09);color:#f2f7ff;}
 .icon-btn.close:hover{background:rgba(255,90,95,.22);color:#ff9196;}
 .icon-btn svg{width:15px;height:15px;display:block;}
+@keyframes spin360{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+.icon-btn.spinning svg{animation:spin360 .9s linear infinite;color:#7dd3fc;}
 .header-sep{
   height:1px;flex:0 0 1px;margin:0 10px;
   background:linear-gradient(90deg, transparent, rgba(255,255,255,.12) 12%, rgba(255,255,255,.05) 70%, transparent);
@@ -344,7 +346,7 @@ body.mode-matte .side-ring-card.working{background:linear-gradient(180deg, #1424
 .side-div{width:34px;height:1px;background:rgba(255,255,255,.09);margin:3px 0 8px;flex:0 0 1px;}
 .side-cap{
   width:48px;height:22px;border-radius:8px;flex:0 0 22px;
-  padding:0 5px;gap:4px;margin-bottom:4px;font-size:var(--fs-xs);
+  padding:0 4px;gap:3px;margin-bottom:4px;font-size:9.5px;
 }
 .side-cap .cap-name{line-height:1;white-space:nowrap;}
 .side-div2{width:34px;height:1px;background:rgba(255,255,255,.09);margin:0 0 8px;flex:0 0 1px;}
@@ -356,7 +358,7 @@ body.mode-matte .side-ring-card.working{background:linear-gradient(180deg, #1424
 .side-entry{display:flex;align-items:center;justify-content:center;gap:4px;height:18px;flex:0 0 18px;}
 
 /* ---------------- 半隐藏探头 ---------------- */
-.view-probe .probe-strip{position:absolute;inset:0;overflow:hidden;background:linear-gradient(180deg, rgba(8,12,18,.72), rgba(6,9,15,.84));}
+.view-probe .probe-strip{position:absolute;inset:0;overflow:hidden;opacity:.78;background:linear-gradient(180deg, rgba(8,12,18,.78), rgba(6,9,15,.88));}
 body.mode-matte .view-probe .probe-strip{background:#0f131a;}
 .probe-glow{position:absolute;bottom:0;height:10px;pointer-events:none;
   background:radial-gradient(ellipse at 50% 100%, rgba(73,245,198,.95) 0%, rgba(52,230,114,.36) 42%, rgba(52,230,114,0) 78%);
@@ -544,6 +546,32 @@ input[type=checkbox]{accent-color:#4c8dff;width:14px;height:14px;cursor:pointer;
 .state-pill.idle{color:#cbd5e1;border-color:rgba(160,175,195,.35);background:rgba(255,255,255,.06);}
 .state-pill.offline{color:#7b8592;border-color:rgba(255,255,255,.08);background:rgba(255,255,255,.02);}
 .act-detail{font-size:var(--fs-xs);color:var(--text-dim);flex:1 1 100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.install-pill{font-size:var(--fs-xs);line-height:1;padding:3px 6px;border-radius:6px;border:1px solid;white-space:nowrap;}
+.install-pill.installed{color:#7dd3fc;border-color:rgba(60,184,245,.45);background:rgba(20,46,66,.45);}
+.install-pill.missing{color:#8a96a6;border-color:rgba(255,255,255,.10);background:rgba(255,255,255,.03);}
+.act-vis-seg{display:inline-flex;gap:3px;margin-left:auto;}
+.act-vis-seg button{padding:2px 6px;font-size:var(--fs-xs);border-radius:6px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.04);color:#b9c5d4;cursor:pointer;line-height:1.25;}
+.act-vis-seg button:hover{background:rgba(255,255,255,.09);color:#fff;}
+.act-vis-seg button.active{background:rgba(76,141,255,.32);border-color:#4c8dff;color:#fff;}
+
+/* ---------------- 自定义液态玻璃右键菜单 ---------------- */
+.ctx-menu{
+  position:fixed;z-index:260;display:none;min-width:146px;padding:5px;border-radius:10px;
+  background:linear-gradient(160deg, rgba(16,23,36,.94), rgba(10,15,24,.96));
+  border:1px solid rgba(255,255,255,.15);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18), 0 14px 36px rgba(0,0,0,.55);
+}
+body.mode-matte .ctx-menu{background:#181e28;border-color:#2e3a4d;}
+.ctx-item{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:6px 9px;border-radius:7px;font-size:var(--fs-sm);color:#e6edf6;cursor:pointer;
+  white-space:nowrap;transition:background .12s ease,color .12s ease;
+}
+.ctx-item:hover{background:rgba(255,255,255,.10);color:#fff;}
+.ctx-item.danger{color:#ff8a8f;}
+.ctx-item.danger:hover{background:rgba(255,90,95,.20);color:#ffb3b6;}
+.ctx-sep{height:1px;margin:4px 6px;background:rgba(255,255,255,.09);}
+.ctx-check{width:12px;text-align:center;color:#7dd3fc;font-weight:700;font-size:var(--fs-xs);}
 
 /* 隐藏测量层（测量灵动岛 / 侧边 HUD 的自然尺寸） */
 .dock-measure{position:fixed;left:-9999px;top:0;width:max-content;height:max-content;visibility:hidden;pointer-events:none;}
@@ -558,6 +586,9 @@ body.dragging *{animation:none !important;}
     <header class="header" data-drag="1">
       <div class="title-wrap" data-drag="1"><span class="title">仪表盘</span></div>
       <div class="header-actions">
+        <button class="icon-btn" id="btnRefresh" data-act="refresh" title="立即刷新额度" aria-label="刷新">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        </button>
         <button class="icon-btn" data-act="settings" title="设置" aria-label="设置">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.08a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>
         </button>
@@ -570,7 +601,7 @@ body.dragging *{animation:none !important;}
       </div>
     </header>
     <div class="header-sep"></div>
-    <main class="content" id="content">
+    <main class="content" id="content" data-drag="1">
       <div id="activityBar" class="activity-bar"></div>
       <div id="ringRow" class="ring-row"></div>
       <div id="othersWrap"></div>
@@ -591,6 +622,7 @@ body.dragging *{animation:none !important;}
     <div class="rh se" data-zone="se"></div>
   </div>
   <div id="tooltip" class="tooltip"></div>
+  <div id="ctxMenu" class="ctx-menu"></div>
   <div id="modalRoot"></div>
 </div>
 <div id="dockMeasure" class="dock-measure" aria-hidden="true"></div>
@@ -599,24 +631,34 @@ body.dragging *{animation:none !important;}
 (function(){
 'use strict';
 
-const ACTIVITY_ORDER = ['Codex', 'ZCode', 'Antigravity', 'DSH', 'Gemini', 'TRAE'];
+const ACTIVITY_ORDER = ['Codex', 'ZCode', 'Antigravity', 'DSH', 'Gemini', 'TRAE', 'Claude'];
 const PEEK_RING_ORDER = ['Codex', 'ZCode', 'Antigravity'];
 const PEEK_SIDE_RING_ORDER = ['Codex', 'Antigravity', 'ZCode'];
-const PEEK_SIDE_LED_ORDER = ['DSH', 'Gemini', 'TRAE'];
-const SHORT_NAME = {Codex:'Codex', ZCode:'ZCode', Antigravity:'Anti', DSH:'DSH', Gemini:'Gem', TRAE:'TRAE'};
+const PEEK_SIDE_LED_ORDER = ['DSH', 'Gemini', 'TRAE', 'Claude'];
+const SHORT_NAME = {Codex:'Codex', ZCode:'ZCode', Antigravity:'Anti', DSH:'DSH', Gemini:'Gem', TRAE:'TRAE', Claude:'Claude'};
 const STATE_LABEL = {working:'干活中', idle:'已打开待命', offline:'未打开'};
+const VIS_OPTIONS = [['auto','自动'], ['show','显示'], ['hide','隐藏']];
 const TYPE_LABEL = {live:'实时额度', deadline:'订阅到期', cycle:'周期循环'};
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 let S = null;
+let SETTINGS = null;
 let modal = null;
+let modalOpening = false;
 let probeSegs = [];
 let lastDockReport = '';
+let lastDockSig = '';
 let lastStageKey = '';
+let lastActivitySig = '';
+let lastOthersSig = '';
+let lastRingsSig = '';
+let lastBarsSig = '';
+let lastProbeSig = '';
 let previewTimer = null;
 let docDown = null;
+let ctxTargetIndex = -1;
 
 const $ = (sel, root=document) => root.querySelector(sel);
-const $$ = (sel, root=document) => Array.from(root.querySelectorAll(sel));
 
 function api(){
   if (window.pywebview && window.pywebview.api) return window.pywebview.api;
@@ -651,10 +693,6 @@ function hexA(hex, alpha){
 }
 function deepClone(o){ return JSON.parse(JSON.stringify(o)); }
 function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
-function nowLocalInput(d){
-  const pad = n => String(n).padStart(2,'0');
-  return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
-}
 function toLocalInput(s){
   if (!s) return '';
   const m = String(s).match(/(\d{4})[-\/](\d{2})[-\/](\d{2})[ T]?(\d{2})?:?(\d{2})?/);
@@ -669,235 +707,464 @@ function fmtDateTime(d){
   const pad = n => String(n).padStart(2,'0');
   return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
 }
+function setTip(el, tip){
+  if (!el) return;
+  if (tip){
+    el.setAttribute('data-tip', tip);
+  } else {
+    el.removeAttribute('data-tip');
+  }
+}
 
 /* ============================================================
-   渲染：主面板
+   增量渲染：主面板（不销毁 DOM，保留 CSS transition 与点击稳定性）
    ============================================================ */
-function arcCircle(radius, ratio, color, hlCol, width, working){
-  const C = 2 * Math.PI * radius;
-  const valid = typeof ratio === 'number' && isFinite(ratio);
-  let out = `<circle cx="50" cy="50" r="${radius}" fill="none" stroke="#27303f" stroke-width="${width}" opacity="${working ? 0.95 : 0.86}"/>`;
-  if (valid && ratio > 0.0005){
-    const rr = clamp(ratio, 0, 1);
-    const dash = rr >= 0.9995 ? `${C} ${C}` : `${C * rr} ${C}`;
-    const common = `cx="50" cy="50" r="${radius}" fill="none" stroke-linecap="round" transform="rotate(-90 50 50)" stroke-dasharray="${dash}"`;
-    const glow = working
-      ? `drop-shadow(0 0 3.6px ${color}) drop-shadow(0 0 7.5px ${hexA(color, .62)})`
-      : `drop-shadow(0 0 2.6px ${color}) drop-shadow(0 0 5.6px ${hexA(color, .48)})`;
-    out += `<circle ${common} stroke="${color}" stroke-width="${width}" style="filter:${glow}"/>`;
-    out += `<circle ${common} stroke="${hlCol}" stroke-width="${Math.max(0.85, width * 0.24)}" opacity="0.88"/>`;
+function updateArcPair(svgEl, role, radius, ratio, color, hlCol, width, working, hidden){
+  const track = svgEl.querySelector('[data-role="' + role + '-track"]');
+  const arc = svgEl.querySelector('[data-role="' + role + '-arc"]');
+  const hl = svgEl.querySelector('[data-role="' + role + '-hl"]');
+  if (hidden){
+    if (track) track.style.display = 'none';
+    if (arc) arc.style.display = 'none';
+    if (hl) hl.style.display = 'none';
+    return;
   }
-  return out;
+  if (track){
+    track.style.display = '';
+    track.setAttribute('opacity', working ? '0.95' : '0.86');
+  }
+  const C = 2 * Math.PI * radius;
+  const valid = typeof ratio === 'number' && isFinite(ratio) && ratio > 0.0005;
+  if (!valid){
+    if (arc) arc.style.display = 'none';
+    if (hl) hl.style.display = 'none';
+    return;
+  }
+  const rr = clamp(ratio, 0, 1);
+  const dash = rr >= 0.9995 ? (C + ' ' + C) : ((C * rr) + ' ' + C);
+  const glow = working
+    ? ('drop-shadow(0 0 3.6px ' + color + ') drop-shadow(0 0 7.5px ' + hexA(color, .62) + ')')
+    : ('drop-shadow(0 0 2.6px ' + color + ') drop-shadow(0 0 5.6px ' + hexA(color, .48) + ')');
+  if (arc){
+    arc.style.display = '';
+    arc.setAttribute('stroke-dasharray', dash);
+    arc.setAttribute('stroke', color);
+    arc.style.filter = glow;
+  }
+  if (hl){
+    hl.style.display = '';
+    hl.setAttribute('stroke-dasharray', dash);
+    hl.setAttribute('stroke', hlCol);
+  }
 }
-function ringSvg(outer, inner, working){
-  return `<svg class="ring-svg" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">
-    ${arcCircle(40, outer.ratio, outer.arc_col, outer.hl_col, 4.7, working)}
-    ${arcCircle(31, inner.ratio, inner.arc_col, inner.hl_col, 3.6, working)}
-  </svg>`;
+
+function buildRingCardSkeleton(r){
+  const card = document.createElement('div');
+  card.className = 'ring-card';
+  card.setAttribute('data-ring-key', r.key);
+  card.setAttribute('data-item-index', String(r.first_index));
+  const badgeHtml = r.key === 'ZCode'
+    ? '<span class="ring-badge green" data-role="badge"></span>'
+    : '';
+  card.innerHTML =
+    '<div class="ring-head">' +
+      '<span class="ring-dot" data-role="dot"></span>' +
+      '<span class="ring-name">' + esc(r.key) + '</span>' + badgeHtml +
+    '</div>' +
+    '<div class="ring-wrap">' +
+      '<svg class="ring-svg" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">' +
+        '<circle data-role="outer-track" cx="50" cy="50" r="40" fill="none" stroke="#27303f" stroke-width="4.7" opacity="0.86"/>' +
+        '<circle data-role="outer-arc" cx="50" cy="50" r="40" fill="none" stroke-width="4.7" stroke-linecap="round" transform="rotate(-90 50 50)" style="display:none"/>' +
+        '<circle data-role="outer-hl" cx="50" cy="50" r="40" fill="none" stroke-width="1.13" stroke-linecap="round" transform="rotate(-90 50 50)" opacity="0.88" style="display:none"/>' +
+        '<circle data-role="inner-track" cx="50" cy="50" r="31" fill="none" stroke="#27303f" stroke-width="3.6" opacity="0.86"/>' +
+        '<circle data-role="inner-arc" cx="50" cy="50" r="31" fill="none" stroke-width="3.6" stroke-linecap="round" transform="rotate(-90 50 50)" style="display:none"/>' +
+        '<circle data-role="inner-hl" cx="50" cy="50" r="31" fill="none" stroke-width="0.86" stroke-linecap="round" transform="rotate(-90 50 50)" opacity="0.88" style="display:none"/>' +
+      '</svg>' +
+      '<div class="ring-center">' +
+        '<div class="ring-pct-out" data-role="pct-out"></div>' +
+        '<div class="ring-pct-in" data-role="pct-in"></div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="ring-lines">' +
+      '<div class="ring-line" data-role="line-out"><span class="k" data-role="k-out">5h</span><span class="v" data-role="v-out"></span></div>' +
+      '<div class="ring-line" data-role="line-in"><span class="k" data-role="k-in">周</span><span class="v" data-role="v-in"></span></div>' +
+    '</div>';
+  return card;
+}
+
+function updateActivityBar(){
+  const bar = $('#activityBar');
+  if (!bar) return;
+  const visible = (S.activity && Array.isArray(S.activity.visible))
+    ? S.activity.visible : ACTIVITY_ORDER;
+  bar.style.display = visible.length ? '' : 'none';
+  if (!visible.length){
+    if (lastActivitySig !== ''){
+      bar.innerHTML = '';
+      lastActivitySig = '';
+    }
+    return;
+  }
+  const sig = visible.join('|');
+  if (sig !== lastActivitySig){
+    let html = '';
+    for (const name of visible){
+      const badge = name === 'DSH' ? '<span class="cap-badge" data-role="dsh-badge"></span>' : '';
+      html += '<div class="cap offline" data-tool="' + escAttr(name) + '"><span class="led"></span><span class="cap-name">' + esc(name) + '</span>' + badge + '</div>';
+    }
+    bar.innerHTML = html;
+    lastActivitySig = sig;
+  }
+  const states = (S.activity && S.activity.states) || {};
+  const dsh = (S.activity && S.activity.dsh) || {badge:'5折', col:'#4ade80', tip:''};
+  for (let i = 0; i < visible.length; i++){
+    const name = visible[i];
+    const el = bar.children[i];
+    if (!el) continue;
+    const st = states[name] || 'offline';
+    const wantCls = 'cap ' + st;
+    if (el.className !== wantCls) el.className = wantCls;
+    if (name === 'DSH'){
+      setTip(el, dsh.tip || '');
+      const b = el.querySelector('[data-role="dsh-badge"]');
+      if (b){
+        if (b.textContent !== dsh.badge) b.textContent = dsh.badge;
+        b.style.color = dsh.col;
+        setTip(b, dsh.tip || '');
+      }
+    }
+  }
+}
+
+function updateRingRow(){
+  const row = $('#ringRow');
+  if (!row) return;
+  const rings = S.rings || [];
+  row.style.display = rings.length ? '' : 'none';
+  if (!rings.length){
+    if (lastRingsSig !== ''){
+      row.innerHTML = '';
+      lastRingsSig = '';
+    }
+    return;
+  }
+  const sig = rings.map(r => r.key + ':' + r.first_index).join('|');
+  if (sig !== lastRingsSig){
+    row.innerHTML = '';
+    for (const r of rings){
+      row.appendChild(buildRingCardSkeleton(r));
+    }
+    lastRingsSig = sig;
+  }
+  for (let i = 0; i < rings.length; i++){
+    const r = rings[i];
+    const card = row.children[i];
+    if (!card) continue;
+    const outer = r.outer || {};
+    const inner = r.inner || {};
+    const working = !!r.working;
+    const wantCls = working ? 'ring-card working' : 'ring-card';
+    if (card.className !== wantCls) card.className = wantCls;
+    setTip(card, r.error || '');
+
+    const dot = card.querySelector('[data-role="dot"]');
+    if (dot) dot.style.background = r.dot;
+    const badge = card.querySelector('[data-role="badge"]');
+    if (badge && r.badge){
+      const bCls = 'ring-badge ' + (r.badge.peak ? 'red' : 'green');
+      if (badge.className !== bCls) badge.className = bCls;
+      if (badge.textContent !== r.badge.text) badge.textContent = r.badge.text;
+      setTip(badge, r.badge.tip || '');
+    }
+    const singleRing = !!r.single_ring;
+    const svg = card.querySelector('svg');
+    if (svg){
+      if (singleRing){
+        updateArcPair(svg, 'outer', 40, inner.ratio, inner.arc_col, inner.hl_col, 4.7, working, false);
+        updateArcPair(svg, 'inner', 31, null, '', '', 3.6, working, true);
+      } else {
+        updateArcPair(svg, 'outer', 40, outer.ratio, outer.arc_col, outer.hl_col, 4.7, working, false);
+        updateArcPair(svg, 'inner', 31, inner.ratio, inner.arc_col, inner.hl_col, 3.6, working, false);
+      }
+    }
+    const pOut = card.querySelector('[data-role="pct-out"]');
+    if (pOut){
+      const t = singleRing ? (inner.pct || '—') : (outer.pct || '—');
+      if (pOut.textContent !== t) pOut.textContent = t;
+      pOut.style.color = (singleRing ? inner.text_col : outer.pct_col) || '';
+    }
+    const pIn = card.querySelector('[data-role="pct-in"]');
+    if (pIn){
+      const t = singleRing ? ((inner.label || '周') + '额度') : (inner.pct || '—');
+      if (pIn.textContent !== t) pIn.textContent = t;
+      pIn.style.color = singleRing ? '#9aa6b8' : (inner.pct_col || '');
+    }
+    const kOut = card.querySelector('[data-role="k-out"]');
+    if (kOut && kOut.textContent !== (outer.label || '5h')) kOut.textContent = outer.label || '5h';
+    const vOut = card.querySelector('[data-role="v-out"]');
+    if (vOut){
+      const t = outer.num || '—';
+      if (vOut.textContent !== t) vOut.textContent = t;
+      vOut.style.color = outer.text_col || '';
+    }
+    const kIn = card.querySelector('[data-role="k-in"]');
+    if (kIn && kIn.textContent !== (inner.label || '周')) kIn.textContent = inner.label || '周';
+    const vIn = card.querySelector('[data-role="v-in"]');
+    if (vIn){
+      const t = inner.num || '—';
+      if (vIn.textContent !== t) vIn.textContent = t;
+      vIn.style.color = inner.text_col || '';
+    }
+    setTip(card.querySelector('[data-role="line-out"]'), outer.error || '');
+    setTip(card.querySelector('[data-role="line-in"]'), inner.error || '');
+  }
+}
+
+function updateOthersWrap(){
+  const wrap = $('#othersWrap');
+  if (!wrap) return;
+  const others = S.others || [];
+  const sig = JSON.stringify(others);
+  if (sig === lastOthersSig) return;
+  lastOthersSig = sig;
+  let otherHtml = '';
+  for (const o of others){
+    if (o.kind === 'single'){
+      const tipAttr = o.error ? ' data-tip="' + escAttr(o.error) + '"' : '';
+      otherHtml += '<div class="other-card" data-item-index="' + o.index + '"' + tipAttr + '>' +
+        '<div class="other-top">' +
+          '<div class="other-left"><span class="other-dot" style="background:' + o.dot + '"></span><span class="other-name">' + esc(o.name) + '</span></div>' +
+          '<span class="other-right" style="color:' + o.col + '">' + esc(o.right) + '</span>' +
+        '</div>' +
+        '<div class="other-progress"><div class="other-fill" style="width:' + (typeof o.ratio === 'number' ? clamp(o.ratio,0,1)*100 : 0).toFixed(1) + '%;background:' + o.col + ';box-shadow:0 0 7px ' + hexA(o.col,.6) + '"></div></div>' +
+        '<div class="other-bottom"><span>' + esc(o.bottom_left || '') + '</span><span class="r" style="color:' + (o.bottom_right_col || 'var(--text-dim)') + '">' + esc(o.bottom_right || '') + '</span></div>' +
+      '</div>';
+    } else {
+      let rows = '';
+      for (const row of (o.rows || [])){
+        const tipAttr = row.error ? ' data-tip="' + escAttr(row.error) + '"' : '';
+        rows += '<div class="group-row" data-item-index="' + row.index + '"' + tipAttr + '>' +
+          '<div class="group-row-line"><span>' + esc(row.label) + '</span><span style="color:' + row.col + ';font-family:var(--font-mono);font-weight:700">' + esc(row.right) + '</span></div>' +
+          (row.extra ? '<div class="group-row-note">' + esc(row.extra) + '</div>' : '') +
+        '</div>';
+      }
+      otherHtml += '<div class="other-card" data-item-index="' + ((o.indices && o.indices[0]) || 0) + '">' +
+        '<div class="other-top"><div class="other-left"><span class="other-dot" style="background:' + o.dot + '"></span><span class="other-name">' + esc(o.name) + '</span></div></div>' +
+        '<div class="group-rows">' + rows + '</div>' +
+      '</div>';
+    }
+  }
+  wrap.innerHTML = otherHtml;
+}
+
+function updateBarsWrap(){
+  const wrap = $('#barsWrap');
+  if (!wrap) return;
+  const bars = S.bars || [];
+  if (!bars.length){
+    if (lastBarsSig !== ''){
+      wrap.innerHTML = '';
+      lastBarsSig = '';
+    }
+    return;
+  }
+  const sig = bars.map(b => b.index + ':' + (b.rows ? b.rows.length : 1)).join('|');
+  if (sig !== lastBarsSig){
+    let html = '<div class="bar-sep"></div>';
+    for (const b of bars){
+      let tracks = '';
+      const count = (b.rows && b.rows.length) || 1;
+      for (let j = 0; j < count; j++){
+        tracks += '<div class="bar-track"><div class="bar-fill" data-role="fill"></div></div>';
+      }
+      html += '<div class="bar-row" data-item-index="' + b.index + '">' +
+        '<div class="bar-top">' +
+          '<div class="bar-left">' +
+            '<span class="bar-dot" data-role="dot"></span>' +
+            '<span class="bar-name" data-role="name"></span>' +
+            '<span class="bar-quota" data-role="quota" style="display:none"></span>' +
+            '<span class="bar-stale" data-role="stale" style="display:none">待更新</span>' +
+          '</div>' +
+          '<div class="bar-right">' +
+            '<span class="bar-days" data-role="days"></span>' +
+            '<span class="bar-suffix" data-role="suffix" style="display:none"></span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="bar-bars" data-role="tracks">' + tracks + '</div>' +
+      '</div>';
+    }
+    wrap.innerHTML = html;
+    lastBarsSig = sig;
+  }
+  const rowEls = wrap.querySelectorAll('.bar-row');
+  for (let i = 0; i < bars.length; i++){
+    const b = bars[i];
+    const el = rowEls[i];
+    if (!el) continue;
+    setTip(el, b.error || '');
+    const dot = el.querySelector('[data-role="dot"]');
+    if (dot) dot.style.background = b.dot;
+    const name = el.querySelector('[data-role="name"]');
+    if (name && name.textContent !== b.name) name.textContent = b.name;
+    const quota = el.querySelector('[data-role="quota"]');
+    if (quota){
+      if (b.quota){
+        quota.style.display = '';
+        if (quota.textContent !== b.quota) quota.textContent = b.quota;
+        quota.style.color = b.quota_col || '';
+      } else {
+        quota.style.display = 'none';
+      }
+    }
+    const stale = el.querySelector('[data-role="stale"]');
+    if (stale) stale.style.display = b.stale ? '' : 'none';
+    const days = el.querySelector('[data-role="days"]');
+    if (days){
+      if (days.textContent !== b.days_main) days.textContent = b.days_main;
+      days.style.color = b.days_col || '';
+    }
+    const suffix = el.querySelector('[data-role="suffix"]');
+    if (suffix){
+      if (b.days_suffix){
+        suffix.style.display = '';
+        if (suffix.textContent !== b.days_suffix) suffix.textContent = b.days_suffix;
+      } else {
+        suffix.style.display = 'none';
+      }
+    }
+    const tracks = el.querySelector('[data-role="tracks"]');
+    if (tracks){
+      tracks.style.gap = (b.bar_gap || 0) + 'px';
+      const rows = b.rows || [0];
+      const trackEls = tracks.children;
+      for (let j = 0; j < rows.length; j++){
+        const tr = trackEls[j];
+        if (!tr) continue;
+        tr.style.height = (b.bar_h || 7) + 'px';
+        const fill = tr.firstElementChild;
+        if (fill){
+          fill.style.width = (clamp(rows[j], 0, 1) * 100).toFixed(2) + '%';
+          fill.style.setProperty('--c', b.bar_col);
+          fill.style.boxShadow = '0 0 ' + Math.max(4, b.bar_h || 5) + 'px ' + hexA(b.bar_col, .78) + ',0 0 11px ' + hexA(b.bar_col, .36);
+        }
+      }
+    }
+  }
 }
 
 function renderCard(){
   if (!S) return;
-  // ① 顶部三态胶囊
-  const states = (S.activity && S.activity.states) || {};
-  const detail = (S.activity && S.activity.detail) || {};
-  const dsh = (S.activity && S.activity.dsh) || {badge:'5折', col:'#4ade80', tip:''};
-  let capHtml = '';
-  for (const name of ACTIVITY_ORDER){
-    const st = states[name] || 'offline';
-    const badge = name === 'DSH'
-      ? `<span class="cap-badge" style="color:${dsh.col}" data-tip="${escAttr(dsh.tip)}">${esc(dsh.badge)}</span>`
-      : '';
-    const tip = name === 'DSH' && dsh.tip ? ` data-tip="${escAttr(dsh.tip)}"` : '';
-    capHtml += `<div class="cap ${st}"${tip}><span class="led"></span><span class="cap-name">${esc(name)}</span>${badge}</div>`;
+  const btnRefresh = $('#btnRefresh');
+  if (btnRefresh){
+    const busy = !!(S.live && S.live.busy);
+    btnRefresh.classList.toggle('spinning', busy);
   }
-  $('#activityBar').innerHTML = capHtml;
-
-  // ② 三大主力双同心环
-  const rings = S.rings || [];
-  let ringHtml = '';
-  for (const r of rings){
-    const outer = r.outer || {};
-    const inner = r.inner || {};
-    const badge = r.badge
-      ? `<span class="ring-badge ${r.badge.peak ? 'red' : 'green'}" data-tip="${escAttr(r.badge.tip)}">${esc(r.badge.text)}</span>`
-      : '';
-    ringHtml += `<div class="ring-card ${r.working ? 'working' : ''}" data-item-index="${r.first_index}">
-      <div class="ring-head">
-        <span class="ring-dot" style="background:${r.dot}"></span>
-        <span class="ring-name">${esc(r.key)}</span>${badge}
-      </div>
-      <div class="ring-wrap">
-        ${ringSvg(outer, inner, !!r.working)}
-        <div class="ring-center">
-          <div class="ring-pct-out" style="color:${outer.pct_col}">${esc(outer.pct)}</div>
-          <div class="ring-pct-in" style="color:${inner.pct_col}">${esc(inner.pct)}</div>
-        </div>
-      </div>
-      <div class="ring-lines">
-        <div class="ring-line"><span class="k">${esc(outer.label || '5h')}</span><span class="v" style="color:${outer.text_col}">${esc(outer.num)}</span></div>
-        <div class="ring-line"><span class="k">${esc(inner.label || '周')}</span><span class="v" style="color:${inner.text_col}">${esc(inner.num)}</span></div>
-      </div>
-    </div>`;
-  }
-  $('#ringRow').innerHTML = ringHtml;
-  $('#ringRow').style.display = rings.length ? '' : 'none';
-
-  // ③ 其余卡片（兜底，默认数据为空）
-  let otherHtml = '';
-  for (const o of (S.others || [])){
-    if (o.kind === 'single'){
-      otherHtml += `<div class="other-card" data-item-index="${o.index}">
-        <div class="other-top">
-          <div class="other-left"><span class="other-dot" style="background:${o.dot}"></span><span class="other-name">${esc(o.name)}</span></div>
-          <span class="other-right" style="color:${o.col}">${esc(o.right)}</span>
-        </div>
-        <div class="other-progress"><div class="other-fill" style="width:${(typeof o.ratio === 'number' ? clamp(o.ratio,0,1)*100 : 0).toFixed(1)}%;background:${o.col};box-shadow:0 0 7px ${hexA(o.col,.6)}"></div></div>
-        <div class="other-bottom"><span>${esc(o.bottom_left || '')}</span><span class="r" style="color:${o.bottom_right_col || 'var(--text-dim)'}">${esc(o.bottom_right || '')}</span></div>
-      </div>`;
-    } else {
-      let rows = '';
-      for (const row of (o.rows || [])){
-        rows += `<div class="group-row" data-item-index="${row.index}">
-          <div class="group-row-line"><span>${esc(row.label)}</span><span style="color:${row.col};font-family:var(--font-mono);font-weight:700">${esc(row.right)}</span></div>
-          ${row.extra ? `<div class="group-row-note">${esc(row.extra)}</div>` : ''}
-        </div>`;
-      }
-      otherHtml += `<div class="other-card" data-item-index="${(o.indices && o.indices[0]) || 0}">
-        <div class="other-top"><div class="other-left"><span class="other-dot" style="background:${o.dot}"></span><span class="other-name">${esc(o.name)}</span></div></div>
-        <div class="group-rows">${rows}</div>
-      </div>`;
-    }
-  }
-  $('#othersWrap').innerHTML = otherHtml;
-
-  // ④ 底部统一条形区
-  const bars = S.bars || [];
-  let barsHtml = '';
-  if (bars.length){
-    barsHtml += '<div class="bar-sep"></div>';
-    for (const b of bars){
-      let tracks = '';
-      for (const ratio of (b.rows || [0])){
-        tracks += `<div class="bar-track" style="height:${b.bar_h || 7}px"><div class="bar-fill" style="width:${(clamp(ratio,0,1)*100).toFixed(2)}%;--c:${b.bar_col};box-shadow:0 0 ${Math.max(4, b.bar_h || 5)}px ${hexA(b.bar_col,.78)},0 0 11px ${hexA(b.bar_col,.36)}"></div></div>`;
-      }
-      const quota = b.quota ? `<span class="bar-quota" style="color:${b.quota_col}">${esc(b.quota)}</span>` : '';
-      const stale = b.stale ? '<span class="bar-stale">待更新</span>' : '';
-      const suffix = b.days_suffix ? `<span class="bar-suffix">${esc(b.days_suffix)}</span>` : '';
-      barsHtml += `<div class="bar-row" data-item-index="${b.index}">
-        <div class="bar-top">
-          <div class="bar-left"><span class="bar-dot" style="background:${b.dot}"></span><span class="bar-name">${esc(b.name)}</span>${quota}${stale}</div>
-          <div class="bar-right"><span class="bar-days" style="color:${b.days_col}">${esc(b.days_main)}</span>${suffix}</div>
-        </div>
-        <div class="bar-bars" style="gap:${b.bar_gap || 0}px">${tracks}</div>
-      </div>`;
-    }
-  }
-  $('#barsWrap').innerHTML = barsHtml;
+  updateActivityBar();
+  updateRingRow();
+  updateOthersWrap();
+  updateBarsWrap();
 }
 
 /* ============================================================
-   渲染：吸附灵动岛 / 侧边 HUD / 10px 探头
+   渲染：吸附灵动岛 / 侧边 HUD / 10px 探头（仅变化时重绘测量）
    ============================================================ */
 function miniRingSvg(rr){
   rr = rr || {};
   const valid = typeof rr.ratio === 'number' && isFinite(rr.ratio);
   const track = valid ? '#27303f' : '#3b4655';
   const C = 2 * Math.PI * 40;
-  let out = `<svg class="mini-ring" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">`;
-  out += `<circle cx="50" cy="50" r="40" fill="none" stroke="${track}" stroke-width="11"/>`;
+  let out = '<svg class="mini-ring" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">';
+  out += '<circle cx="50" cy="50" r="40" fill="none" stroke="' + track + '" stroke-width="11"/>';
   if (valid && rr.ratio > 0.0005){
     const r0 = clamp(rr.ratio, 0, 1);
-    const dash = r0 >= 0.9995 ? `${C} ${C}` : `${C * r0} ${C}`;
+    const dash = r0 >= 0.9995 ? (C + ' ' + C) : ((C * r0) + ' ' + C);
     const col = rr.col || '#34e672';
     const hl = rr.hl_col || col;
     const glow = rr.working
-      ? `drop-shadow(0 0 2.4px ${col}) drop-shadow(0 0 4.5px ${hexA(col,.7)})`
-      : `drop-shadow(0 0 1.6px ${col})`;
-    const common = `cx="50" cy="50" r="40" fill="none" stroke-linecap="round" transform="rotate(-90 50 50)" stroke-dasharray="${dash}"`;
-    out += `<circle ${common} stroke="${col}" stroke-width="11" style="filter:${glow}"/>`;
-    out += `<circle ${common} stroke="${hl}" stroke-width="3.2" opacity="0.88"/>`;
+      ? ('drop-shadow(0 0 2.4px ' + col + ') drop-shadow(0 0 4.5px ' + hexA(col,.7) + ')')
+      : ('drop-shadow(0 0 1.6px ' + col + ')');
+    const common = 'cx="50" cy="50" r="40" fill="none" stroke-linecap="round" transform="rotate(-90 50 50)" stroke-dasharray="' + dash + '"';
+    out += '<circle ' + common + ' stroke="' + col + '" stroke-width="11" style="filter:' + glow + '"/>';
+    out += '<circle ' + common + ' stroke="' + hl + '" stroke-width="3.2" opacity="0.88"/>';
   }
-  out += `</svg>`;
+  out += '</svg>';
   return out;
 }
 
 function microbarHtml(width, ratio, col){
   const w = (typeof ratio === 'number' && isFinite(ratio)) ? clamp(ratio, 0, 1) * 100 : 0;
-  return `<div class="microbar" style="width:${width}px"><div class="microbar-fill" style="width:${w.toFixed(1)}%;background:${col};box-shadow:0 0 4px ${hexA(col,.85)},0 0 8px ${hexA(col,.45)}"></div></div>`;
+  return '<div class="microbar" style="width:' + width + 'px"><div class="microbar-fill" style="width:' + w.toFixed(1) + '%;background:' + col + ';box-shadow:0 0 4px ' + hexA(col,.85) + ',0 0 8px ' + hexA(col,.45) + '"></div></div>';
 }
 
 function dockTopHtml(peek){
   if (!peek) return '';
   const states = peek.states || {};
   const rings = peek.rings || {};
+  const visible = Array.isArray(peek.visible) ? peek.visible : ACTIVITY_ORDER;
   let caps = '';
-  for (const name of ACTIVITY_ORDER){
+  for (const name of visible){
     const st = states[name] || 'offline';
     if (PEEK_RING_ORDER.includes(name)){
       const rr = Object.assign({ratio:null, col:'#27303f', hl_col:'#27303f', working: st === 'working'}, rings[name] || {});
-      caps += `<div class="cap cap-mini ${st}" data-probe-working="${st === 'working' ? '1' : '0'}">
-        ${miniRingSvg(rr)}<span class="cap-name">${esc(name)}</span>
-      </div>`;
+      caps += '<div class="cap cap-mini ' + st + '" data-probe-working="' + (st === 'working' ? '1' : '0') + '">' +
+        miniRingSvg(rr) + '<span class="cap-name">' + esc(name) + '</span></div>';
     } else {
       const badge = name === 'DSH'
-        ? `<span class="cap-badge" style="color:${peek.dsh_col}" data-tip="${escAttr(peek.dsh_tip || '')}">${esc(peek.dsh_badge || '')}</span>`
+        ? '<span class="cap-badge" style="color:' + peek.dsh_col + '" data-tip="' + escAttr(peek.dsh_tip || '') + '">' + esc(peek.dsh_badge || '') + '</span>'
         : '';
-      caps += `<div class="cap cap-mini ${st}" data-probe-working="${st === 'working' ? '1' : '0'}">
-        <span class="led"></span><span class="cap-name">${esc(name)}</span>${badge}
-      </div>`;
+      caps += '<div class="cap cap-mini ' + st + '" data-probe-working="' + (st === 'working' ? '1' : '0') + '">' +
+        '<span class="led"></span><span class="cap-name">' + esc(name) + '</span>' + badge + '</div>';
     }
   }
   const tok = peek.token || {txt:'—', col:'#7f8a9b', ratio:null, bar_col:'#212a38'};
-  let tail = `<div class="dock-vsep"></div>
-    <div class="dock-tok">
-      <div class="dock-tok-line"><span class="dock-tok-lbl">Token</span><span class="dock-tok-val" style="color:${tok.col}">${esc(tok.txt)}</span></div>
-      ${microbarHtml(52, tok.ratio, tok.bar_col)}
-    </div>`;
+  let tail = (caps ? '<div class="dock-vsep"></div>' : '') + '<div class="dock-tok">' +
+    '<div class="dock-tok-line"><span class="dock-tok-lbl">Token</span><span class="dock-tok-val" style="color:' + tok.col + '">' + esc(tok.txt) + '</span></div>' +
+    microbarHtml(52, tok.ratio, tok.bar_col) + '</div>';
   const deadlines = peek.deadlines || [];
   if (deadlines.length){
-    tail += `<div class="dock-div"></div>`;
+    tail += '<div class="dock-div"></div>';
     for (const d of deadlines){
-      tail += `<div class="dock-entry">
-        <div class="dock-entry-line"><span class="sub-dot" style="background:${d.dot}"></span><span class="sub-text" style="color:${d.text_col}">${esc(d.text)}</span></div>
-        ${microbarHtml(32, d.bar_ratio, d.bar_col)}
-      </div>`;
+      tail += '<div class="dock-entry">' +
+        '<div class="dock-entry-line"><span class="sub-dot" style="background:' + d.dot + '"></span><span class="sub-text" style="color:' + d.text_col + '">' + esc(d.text) + '</span></div>' +
+        microbarHtml(32, d.bar_ratio, d.bar_col) + '</div>';
     }
   }
-  return `<div class="dock-top">${caps}${tail}</div>`;
+  return '<div class="dock-top">' + caps + tail + '</div>';
 }
 
 function dockSideHtml(peek){
   if (!peek) return '';
   const states = peek.states || {};
   const rings = peek.rings || {};
+  const visible = Array.isArray(peek.visible) ? peek.visible : ACTIVITY_ORDER;
+  const visibleSet = new Set(visible);
+  const ringTools = PEEK_SIDE_RING_ORDER.filter(n => visibleSet.has(n));
+  const ledTools = PEEK_SIDE_LED_ORDER.filter(n => visibleSet.has(n));
   let html = '';
-  for (const name of PEEK_SIDE_RING_ORDER){
+  for (const name of ringTools){
     const st = states[name] || 'offline';
     const rr = Object.assign({ratio:null, col:'#27303f', hl_col:'#27303f', working: st === 'working'}, rings[name] || {});
-    html += `<div class="side-ring-card ${st}" data-probe-working="${st === 'working' ? '1' : '0'}">
-      ${miniRingSvg(rr)}<span class="side-name">${esc(SHORT_NAME[name] || name)}</span>
-    </div>`;
+    html += '<div class="side-ring-card ' + st + '" data-probe-working="' + (st === 'working' ? '1' : '0') + '">' +
+      miniRingSvg(rr) + '<span class="side-name">' + esc(SHORT_NAME[name] || name) + '</span></div>';
   }
-  html += `<div class="side-div"></div>`;
-  for (const name of PEEK_SIDE_LED_ORDER){
+  if (ringTools.length && ledTools.length) html += '<div class="side-div"></div>';
+  for (const name of ledTools){
     const st = states[name] || 'offline';
-    html += `<div class="side-cap cap ${st}" data-probe-working="${st === 'working' ? '1' : '0'}">
-      <span class="led"></span><span class="cap-name">${esc(SHORT_NAME[name] || name)}</span>
-    </div>`;
+    html += '<div class="side-cap cap ' + st + '" data-probe-working="' + (st === 'working' ? '1' : '0') + '">' +
+      '<span class="led"></span><span class="cap-name">' + esc(SHORT_NAME[name] || name) + '</span></div>';
   }
-  html += `<div class="side-div2"></div>`;
+  if (ringTools.length || ledTools.length) html += '<div class="side-div2"></div>';
   const tok = peek.token || {txt:'—', col:'#7f8a9b', ratio:null, bar_col:'#212a38'};
-  html += `<div class="side-token" style="color:${tok.col}">${esc(tok.txt)}</div>`;
-  html += `<div class="microbar side-token-bar">${
-    (typeof tok.ratio === 'number')
-      ? `<div class="microbar-fill" style="width:${(clamp(tok.ratio,0,1)*100).toFixed(1)}%;background:${tok.bar_col};box-shadow:0 0 4px ${hexA(tok.bar_col,.85)},0 0 8px ${hexA(tok.bar_col,.45)}"></div>` : ''
-  }</div>`;
+  html += '<div class="side-token" style="color:' + tok.col + '">' + esc(tok.txt) + '</div>';
+  html += '<div class="microbar side-token-bar">' +
+    ((typeof tok.ratio === 'number')
+      ? '<div class="microbar-fill" style="width:' + (clamp(tok.ratio,0,1)*100).toFixed(1) + '%;background:' + tok.bar_col + ';box-shadow:0 0 4px ' + hexA(tok.bar_col,.85) + ',0 0 8px ' + hexA(tok.bar_col,.45) + '"></div>' : '') +
+  '</div>';
   const deadlines = peek.deadlines || [];
   for (const d of deadlines){
-    html += `<div class="side-entry"><span class="sub-dot" style="background:${d.dot}"></span><span class="sub-text" style="color:${d.text_col}">${esc(d.text)}</span></div>`;
+    html += '<div class="side-entry"><span class="sub-dot" style="background:' + d.dot + '"></span><span class="sub-text" style="color:' + d.text_col + '">' + esc(d.text) + '</span></div>';
   }
-  return `<div class="dock-side${deadlines.length ? '' : ' no-entries'}">${html}</div>`;
+  return '<div class="dock-side' + (deadlines.length ? '' : ' no-entries') + '">' + html + '</div>';
 }
 
 function measureDock(edge){
@@ -908,7 +1175,7 @@ function measureDock(edge){
     const r = n.getBoundingClientRect();
     return {x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height};
   });
-  if (S && S.window_state && S.window_state.stage === 'probe') renderProbe();
+  if (S && S.window_state && S.window_state.stage === 'probe') renderProbe(true);
   const w = Math.ceil(base.width), h = Math.ceil(base.height);
   const ws = S && S.window_state;
   if (!ws) return;
@@ -930,57 +1197,76 @@ function renderDock(){
   const dockMeasure = $('#dockMeasure');
   const viewDock = $('#viewDock');
   if (!edge){
-    viewDock.innerHTML = '';
-    viewDock.className = 'view view-dock';
-    dockMeasure.innerHTML = '';
-    probeSegs = [];
-    lastDockReport = '';
+    if (lastDockSig !== ''){
+      viewDock.innerHTML = '';
+      viewDock.className = 'view view-dock';
+      dockMeasure.innerHTML = '';
+      probeSegs = [];
+      lastDockReport = '';
+      lastDockSig = '';
+    }
     return;
   }
-  const html = edge === 'top' ? dockTopHtml(S.peek) : dockSideHtml(S.peek);
+  const peek = S.peek || {};
+  const layoutSig = edge + '|' + ws.stage + '|' + JSON.stringify(peek);
+  if (layoutSig === lastDockSig) return;
+  lastDockSig = layoutSig;
+  const html = edge === 'top' ? dockTopHtml(peek) : dockSideHtml(peek);
   viewDock.className = 'view view-dock edge-' + edge;
-  viewDock.innerHTML = (ws.stage === 'peek') ? html : '';
-  dockMeasure.innerHTML = html;
-  requestAnimationFrame(() => {
-    if (!S) return;
-    const ws2 = S.window_state || {};
-    if (((ws2.edge && ws2.edge !== 'none') ? ws2.edge : null) !== edge) return;
-    measureDock(edge);
-  });
+  if (ws.stage === 'peek'){
+    viewDock.innerHTML = html;
+  } else if (viewDock.innerHTML !== ''){
+    viewDock.innerHTML = '';
+  }
+  // 测量层仅在吸附且 peek/probe 时更新，避免无意义回流
+  if (ws.stage === 'peek' || ws.stage === 'probe'){
+    dockMeasure.innerHTML = html;
+    requestAnimationFrame(() => {
+      if (!S) return;
+      const ws2 = S.window_state || {};
+      if (((ws2.edge && ws2.edge !== 'none') ? ws2.edge : null) !== edge) return;
+      measureDock(edge);
+    });
+  }
 }
 
-function renderProbe(){
+function renderProbe(force){
   if (!S) return;
   const ws = S.window_state || {};
   const view = $('#viewProbe');
   if (ws.stage !== 'probe' || !ws.edge || ws.edge === 'none'){
-    view.innerHTML = '';
+    if (lastProbeSig !== ''){
+      view.innerHTML = '';
+      lastProbeSig = '';
+    }
     return;
   }
   const edge = ws.edge;
-  const pw = Math.max(1, ws.width || 0);
-  const ph = Math.max(1, ws.height || 0);
+  const pw = Math.max(1, window.innerWidth || 0);
+  const ph = Math.max(1, window.innerHeight || 0);
+  const sig = edge + '|' + pw + 'x' + ph + '|' + JSON.stringify(probeSegs);
+  if (!force && sig === lastProbeSig) return;
+  lastProbeSig = sig;
   let inner = '';
   for (const seg of probeSegs){
     if (edge === 'top'){
       const x0 = Math.max(0, Math.floor(seg.x - 2));
       const x1 = Math.min(pw, Math.ceil(seg.x + seg.w + 2));
-      inner += `<div class="probe-glow" style="left:${x0}px;width:${Math.max(6, x1 - x0)}px"></div>`;
-      inner += `<div class="probe-core" style="left:${Math.floor(seg.x + 4)}px;width:${Math.max(4, Math.ceil(seg.w - 8))}px"></div>`;
+      inner += '<div class="probe-glow" style="left:' + x0 + 'px;width:' + Math.max(6, x1 - x0) + 'px"></div>';
+      inner += '<div class="probe-core" style="left:' + Math.floor(seg.x + 4) + 'px;width:' + Math.max(4, Math.ceil(seg.w - 8)) + 'px"></div>';
     } else {
       const y0 = Math.max(0, Math.floor(seg.y - 2));
       const y1 = Math.min(ph, Math.ceil(seg.y + seg.h + 2));
-      inner += `<div class="probe-glow v" style="top:${y0}px;height:${Math.max(6, y1 - y0)}px"></div>`;
-      inner += `<div class="probe-core v" style="top:${Math.floor(seg.y + 4)}px;height:${Math.max(4, Math.ceil(seg.h - 8))}px"></div>`;
+      inner += '<div class="probe-glow v" style="top:' + y0 + 'px;height:' + Math.max(6, y1 - y0) + 'px"></div>';
+      inner += '<div class="probe-core v" style="top:' + Math.floor(seg.y + 4) + 'px;height:' + Math.max(4, Math.ceil(seg.h - 8)) + 'px"></div>';
     }
   }
-  view.innerHTML = `<div class="probe-strip probe-${edge}">${inner}</div>`;
+  view.innerHTML = '<div class="probe-strip probe-' + edge + '">' + inner + '</div>';
 }
 
 /* ============================================================
    总渲染 / 阶段动画
    ============================================================ */
-/* 通透度滑块 75~98 → 主面板玻璃 alpha 0.15~0.75（93% 默认 = 0.36） */
 function glassAlphaFor(opacity){
   const op = clamp(Number(opacity) || 93, 75, 98);
   if (op <= 93){
@@ -1026,22 +1312,38 @@ function renderAll(){
   if (ws.dragging) cls.push('dragging');
   if (ws.resizing) cls.push('resizing');
   if (modal) cls.push('modal-open');
-  document.body.className = cls.join(' ');
+  const nextBodyCls = cls.join(' ');
+  if (document.body.className !== nextBodyCls) document.body.className = nextBodyCls;
   applyGlassVars(ws.material || 'liquid', ws.glass_opacity || 93);
-  renderCard();
-  renderDock();
-  renderProbe();
-  updateModalLive();
+
+  // 仅渲染当前可见 stage，避免无意义 DOM 开销
+  if (modal){
+    updateModalLive();
+  } else if (ws.stage === 'card'){
+    if (!ws.collapsed) renderCard();
+  } else if (ws.stage === 'peek'){
+    renderDock();
+  } else if (ws.stage === 'probe'){
+    renderDock();
+    renderProbe(false);
+  }
   maybeAnimateStage(ws);
 }
 
 window.__qtApply = function(state){
   if (!state || !state.ok) return;
   S = state;
+  if (state.settings) SETTINGS = state.settings;
   renderAll();
+};
+window.__qtApplySettings = function(settings){
+  if (settings && typeof settings === 'object') SETTINGS = settings;
 };
 window.__qtDragEnd = function(){
   document.body.classList.remove('dragging');
+};
+window.__qtOpenSettings = function(tab, idx){
+  openModal(tab || 'appearance', idx);
 };
 
 /* ============================================================
@@ -1067,39 +1369,98 @@ function showTip(el, x, y){
 }
 
 /* ============================================================
-   设置弹窗（材质 / 通透度 / 吸附 / 条目 / 状态栏）
+   自定义右键菜单
+   ============================================================ */
+function hideCtxMenu(){
+  const menu = $('#ctxMenu');
+  if (menu) menu.style.display = 'none';
+  ctxTargetIndex = -1;
+}
+function showCtxMenu(x, y, itemIdx){
+  const menu = $('#ctxMenu');
+  if (!menu || !S) return;
+  ctxTargetIndex = (typeof itemIdx === 'number' && !isNaN(itemIdx)) ? itemIdx : -1;
+  const ws = S.window_state || {};
+  const isTop = !!ws.topmost;
+  let html = '';
+  if (ctxTargetIndex >= 0){
+    html += '<div class="ctx-item" data-ctx="edit-item"><span>编辑此条目</span></div>';
+    html += '<div class="ctx-item" data-ctx="add-item"><span>添加条目</span></div>';
+    html += '<div class="ctx-sep"></div>';
+  } else {
+    html += '<div class="ctx-item" data-ctx="add-item"><span>添加条目</span></div>';
+  }
+  html += '<div class="ctx-item" data-ctx="refresh"><span>立即刷新额度</span></div>';
+  html += '<div class="ctx-item" data-ctx="topmost"><span>窗口置顶</span><span class="ctx-check">' + (isTop ? '✓' : '') + '</span></div>';
+  html += '<div class="ctx-item" data-ctx="collapse"><span>' + (ws.collapsed ? '展开面板' : '折叠面板') + '</span></div>';
+  html += '<div class="ctx-item" data-ctx="reset-pos"><span>重置窗口位置</span></div>';
+  html += '<div class="ctx-sep"></div>';
+  html += '<div class="ctx-item" data-ctx="settings"><span>设置…</span></div>';
+  html += '<div class="ctx-item danger" data-ctx="quit"><span>退出</span></div>';
+  menu.innerHTML = html;
+  menu.style.display = 'block';
+  const mw = menu.offsetWidth || 150;
+  const mh = menu.offsetHeight || 190;
+  const left = Math.max(6, Math.min(x, window.innerWidth - mw - 6));
+  const top = Math.max(6, Math.min(y, window.innerHeight - mh - 6));
+  menu.style.left = Math.round(left) + 'px';
+  menu.style.top = Math.round(top) + 'px';
+}
+
+/* ============================================================
+   设置弹窗（材质 / 通透度 / 吸附 / 任务栏 / 开机自启 / 条目 / 状态栏）
    ============================================================ */
 const ICON_X = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 
-function openModal(tab, selected){
-  if (!S || modal) return;
-  const st = deepClone(S.settings);
-  modal = {
-    tab: tab || 'appearance',
-    draft: {
-      appearance: st.appearance || {material:'liquid', glass_opacity:93},
-      dock: st.dock || {edge:'none', auto_snap:true, mode:'island', topmost:false},
-      activity_rules: st.activity_rules || {},
-      items: st.items || [],
-    },
-    sources: st.sources || [],
-    palette: st.palette || [],
-    units: st.units || [],
-    activity_names: st.activity_names || ACTIVITY_ORDER,
-    origAppearance: deepClone(st.appearance || {material:'liquid', glass_opacity:93}),
-    selected: -1,
-    saving: false,
-  };
-  const n = modal.draft.items.length;
-  if (typeof selected === 'number' && selected >= 0 && selected < n){
-    modal.selected = selected;
-  } else if (tab === 'entries' && n > 0){
-    modal.selected = 0;
+async function openModal(tab, selected, addNew){
+  if (!S || modal || modalOpening) return;
+  modalOpening = true;
+  hideCtxMenu();
+  try {
+    const a = api();
+    if (a && a.get_settings){
+      try {
+        const fresh = await a.get_settings();
+        if (fresh && typeof fresh === 'object') SETTINGS = fresh;
+      } catch(_){}
+    }
+    if (!SETTINGS) return;
+    const st = deepClone(SETTINGS);
+    modal = {
+      tab: tab || 'appearance',
+      draft: {
+        appearance: st.appearance || {material:'liquid', glass_opacity:93},
+        dock: st.dock || {edge:'none', auto_snap:true, mode:'island', topmost:false},
+        window: st.window || {hide_taskbar:false, autostart:false},
+        activity_rules: st.activity_rules || {},
+        items: st.items || [],
+      },
+      sources: st.sources || [],
+      palette: st.palette || [],
+      units: st.units || [],
+      activity_names: st.activity_names || ACTIVITY_ORDER,
+      origAppearance: deepClone(st.appearance || {material:'liquid', glass_opacity:93}),
+      selected: -1,
+      saving: false,
+    };
+    if (addNew){
+      modal.draft.items.push(newItemTemplate());
+      modal.selected = modal.draft.items.length - 1;
+      modal.tab = 'entries';
+    } else {
+      const n = modal.draft.items.length;
+      if (typeof selected === 'number' && selected >= 0 && selected < n){
+        modal.selected = selected;
+      } else if (tab === 'entries' && n > 0){
+        modal.selected = 0;
+      }
+    }
+    document.body.classList.add('modal-open');
+    if (a && a.set_modal_open) a.set_modal_open(true).catch(()=>{});
+    renderModal();
+  } finally {
+    modalOpening = false;
   }
-  document.body.classList.add('modal-open');
-  const a = api();
-  if (a && a.set_modal_open) a.set_modal_open(true).catch(()=>{});
-  renderModal();
 }
 
 function closeModal(cancel){
@@ -1125,6 +1486,7 @@ async function saveModal(){
   const payload = {
     appearance: modal.draft.appearance,
     dock: modal.draft.dock,
+    window: modal.draft.window,
     activity_rules: modal.draft.activity_rules,
     items: modal.draft.items,
   };
@@ -1137,7 +1499,10 @@ async function saveModal(){
     if (root) root.innerHTML = '';
     document.body.classList.remove('modal-open');
     if (a && a.set_modal_open) a.set_modal_open(false).catch(()=>{});
-    if (stt && stt.ok) S = stt;
+    if (stt && stt.ok){
+      S = stt;
+      if (stt.settings) SETTINGS = stt.settings;
+    }
     renderAll();
   } catch (e){
     if (modal) modal.saving = false;
@@ -1164,8 +1529,7 @@ function newItemTemplate(){
 
 function addDraftItem(){
   if (!modal) return;
-  const it = newItemTemplate();
-  modal.draft.items.push(it);
+  modal.draft.items.push(newItemTemplate());
   modal.selected = modal.draft.items.length - 1;
   modal.tab = 'entries';
   renderModal();
@@ -1175,8 +1539,19 @@ function deleteDraftItem(idx){
   if (idx < 0 || idx >= modal.draft.items.length) return;
   modal.draft.items.splice(idx, 1);
   const n = modal.draft.items.length;
-  if (n === 0) modal.selected = -1;
-  else modal.selected = Math.min(idx, n - 1);
+  modal.selected = n === 0 ? -1 : Math.min(idx, n - 1);
+  renderModal();
+}
+function moveDraftItem(idx, delta){
+  if (!modal) return;
+  const items = modal.draft.items;
+  const dst = idx + delta;
+  if (idx < 0 || idx >= items.length || dst < 0 || dst >= items.length) return;
+  const tmp = items[idx];
+  items[idx] = items[dst];
+  items[dst] = tmp;
+  if (modal.selected === idx) modal.selected = dst;
+  else if (modal.selected === dst) modal.selected = idx;
   renderModal();
 }
 
@@ -1190,21 +1565,21 @@ function renderModal(){
   else if (m.tab === 'entries') body = entriesTabHtml(m);
   else body = activityTabHtml(m);
   const root = $('#modalRoot');
-  root.innerHTML = `<div class="modal-backdrop" data-modal-backdrop="1">
-    <div class="modal">
-      <div class="modal-head">
-        <span class="modal-title">仪表盘设置</span>
-        <button class="icon-btn close" data-act="modal-cancel" title="关闭">${ICON_X}</button>
-      </div>
-      <div class="tabs">${tabs.map(([k, label]) =>
-        `<div class="tab ${m.tab === k ? 'active' : ''}" data-act="modal-tab" data-tab="${k}">${label}</div>`).join('')}</div>
-      <div class="modal-body" id="modalBody">${body}</div>
-      <div class="modal-foot">
-        <button class="btn" data-act="modal-cancel">取消</button>
-        <button class="btn primary" data-act="modal-save">保存</button>
-      </div>
-    </div>
-  </div>`;
+  root.innerHTML = '<div class="modal-backdrop" data-modal-backdrop="1">' +
+    '<div class="modal">' +
+      '<div class="modal-head">' +
+        '<span class="modal-title">仪表盘设置</span>' +
+        '<button class="icon-btn close" data-act="modal-cancel" title="关闭">' + ICON_X + '</button>' +
+      '</div>' +
+      '<div class="tabs">' + tabs.map(([k, label]) =>
+        '<div class="tab ' + (m.tab === k ? 'active' : '') + '" data-act="modal-tab" data-tab="' + k + '">' + label + '</div>').join('') + '</div>' +
+      '<div class="modal-body" id="modalBody">' + body + '</div>' +
+      '<div class="modal-foot">' +
+        '<button class="btn" data-act="modal-cancel">取消</button>' +
+        '<button class="btn primary" data-act="modal-save">保存</button>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
   const range = $('#opRange');
   if (range) updateSliderFill(range);
 }
@@ -1218,41 +1593,43 @@ function appearanceTabHtml(m){
   const a = m.draft.appearance;
   const op = clamp(Number(a.glass_opacity) || 93, 75, 98);
   const pct = ((op - 75) / 23 * 100).toFixed(1);
-  return `<div class="section">
-      <div class="sec-label">界面材质</div>
-      <div class="seg">
-        <button data-act="material-btn" data-material="liquid" class="${a.material === 'liquid' ? 'active' : ''}">液态玻璃（Liquid Glass）</button>
-        <button data-act="material-btn" data-material="matte" class="${a.material !== 'liquid' ? 'active' : ''}">经典哑光</button>
-      </div>
-      <div class="hint">液态玻璃：面板呈深色半透玻璃，桌面壁纸与背后窗口的光影会实时虚化透出，边缘带冷白高光，通透有层次；经典哑光：沉稳的不透明深色底板，关闭玻璃高光，界面更干净清晰。</div>
-    </div>
-    <div class="section">
-      <div class="sec-label row-between"><span>玻璃通透度</span><span class="val-accent" id="opVal">${op}%</span></div>
-      <input type="range" id="opRange" min="75" max="98" step="1" value="${op}" style="--fill:${pct}%">
-      <div class="hint row-between"><span>75% 更通透 · 93% 默认 · 98% 更沉稳</span><span>拖动滑块即时预览通透变化</span></div>
-      <div class="hint">数值越低，桌面光影越明显；数值越高，玻璃越深沉。前景文字与发光图形始终保持清晰锐利。</div>
-    </div>`;
+  return '<div class="section">' +
+      '<div class="sec-label">界面材质</div>' +
+      '<div class="seg">' +
+        '<button data-act="material-btn" data-material="liquid" class="' + (a.material === 'liquid' ? 'active' : '') + '">液态玻璃（Liquid Glass）</button>' +
+        '<button data-act="material-btn" data-material="matte" class="' + (a.material !== 'liquid' ? 'active' : '') + '">经典哑光</button>' +
+      '</div>' +
+      '<div class="hint">液态玻璃：面板呈深色半透玻璃，桌面壁纸与背后窗口的光影会实时虚化透出，边缘带冷白高光；经典哑光：沉稳的不透明深色底板，关闭玻璃高光。</div>' +
+    '</div>' +
+    '<div class="section">' +
+      '<div class="sec-label row-between"><span>玻璃通透度</span><span class="val-accent" id="opVal">' + op + '%</span></div>' +
+      '<input type="range" id="opRange" min="75" max="98" step="1" value="' + op + '" style="--fill:' + pct + '%">' +
+      '<div class="hint row-between"><span>75% 更通透 · 93% 默认 · 98% 更沉稳</span><span>拖动滑块即时预览</span></div>' +
+    '</div>';
 }
 
 function dockTabHtml(m){
   const d = m.draft.dock;
+  const w = m.draft.window || {hide_taskbar:false, autostart:false};
   const edges = [['none','不吸附'], ['top','顶部'], ['left','左侧'], ['right','右侧']];
   const modes = [['island','常驻灵动岛'], ['probe','自动半隐藏探头']];
-  return `<div class="section">
-      <div class="sec-label">边缘吸附</div>
-      <div class="seg">${edges.map(([k, label]) =>
-        `<button data-act="dock-edge" data-edge="${k}" class="${(d.edge || 'none') === k ? 'active' : ''}">${label}</button>`).join('')}</div>
-      <div class="hint">拖拽窗口靠近当前显示器顶 / 左 / 右工作区边缘 ≤24px 自动磁吸并亮起青绿提示光带；继续向内拖离 &gt;36px 才挣脱。顶部为横向灵动岛，左右为纵向 HUD 细条。</div>
-    </div>
-    <div class="section">
-      <div class="sec-label">吸附显示模式</div>
-      <div class="seg">${modes.map(([k, label]) =>
-        `<button data-act="dock-mode" data-mode="${k}" class="${(d.mode || 'island') === k ? 'active' : ''}">${label}</button>`).join('')}</div>
-      <div class="hint">常驻灵动岛：悬停 180ms 展开完整仪表盘，移开 350ms 收回。自动半隐藏探头：平时仅露 10px 并亮起活跃工具绿光，触碰 100ms 滑出灵动岛，再停留 240ms 或单击展开，移开 350ms 缩回。设置 / 编辑弹窗期间自动锁定不收起。</div>
-    </div>
-    <div class="section check-row"><label><input type="checkbox" id="chkAutoSnap" ${d.auto_snap ? 'checked' : ''}> 拖动到屏幕边缘自动吸附</label></div>
-    <div class="section check-row"><label><input type="checkbox" id="chkTopmost" ${d.topmost ? 'checked' : ''}> 窗口置顶（吸附态始终置顶）</label></div>
-    <div class="hint">吸附与置顶设置在点击「保存」后生效，下次启动会自动恢复。</div>`;
+  return '<div class="section">' +
+      '<div class="sec-label">边缘吸附</div>' +
+      '<div class="seg">' + edges.map(([k, label]) =>
+        '<button data-act="dock-edge" data-edge="' + k + '" class="' + ((d.edge || 'none') === k ? 'active' : '') + '">' + label + '</button>').join('') + '</div>' +
+      '<div class="hint">拖拽靠近显示器顶 / 左 / 右边缘 ≤24px 自动磁吸并亮起青绿光带；向内拖离 &gt;36px 挣脱。</div>' +
+    '</div>' +
+    '<div class="section">' +
+      '<div class="sec-label">吸附显示模式</div>' +
+      '<div class="seg">' + modes.map(([k, label]) =>
+        '<button data-act="dock-mode" data-mode="' + k + '" class="' + ((d.mode || 'island') === k ? 'active' : '') + '">' + label + '</button>').join('') + '</div>' +
+      '<div class="hint">常驻灵动岛：悬停 180ms 展开，移开 350ms 收回；自动半隐藏探头：平时仅露 10px 绿光边，触碰 100ms 滑出灵动岛。</div>' +
+    '</div>' +
+    '<div class="section check-row"><label><input type="checkbox" id="chkAutoSnap" ' + (d.auto_snap ? 'checked' : '') + '> 拖动到屏幕边缘自动吸附</label></div>' +
+    '<div class="section check-row"><label><input type="checkbox" id="chkTopmost" ' + (d.topmost ? 'checked' : '') + '> 窗口置顶（吸附态始终置顶）</label></div>' +
+    '<div class="section check-row"><label><input type="checkbox" id="chkHideTaskbar" ' + (w.hide_taskbar ? 'checked' : '') + '> 隐藏任务栏图标（可通过右下角系统托盘操作）</label></div>' +
+    '<div class="section check-row"><label><input type="checkbox" id="chkAutostart" ' + (w.autostart ? 'checked' : '') + '> 开机自动启动</label></div>' +
+    '<div class="hint">以上设置在点击「保存」后生效。</div>';
 }
 
 function entriesTabHtml(m){
@@ -1264,13 +1641,15 @@ function entriesTabHtml(m){
   }
   let rows = '';
   items.forEach((it, idx) => {
-    rows += `<div class="item-row ${idx === sel ? 'active' : ''}" data-act="item-select" data-index="${idx}">
-      <span class="item-dot" style="background:${esc(it.color || '#58a6ff')}"></span>
-      <span class="item-name">${esc(it.name || '未命名')}</span>
-      <span class="item-type">${esc(TYPE_LABEL[it.type] || it.type || '')}</span>
-      <span class="item-group">${esc(it.group || '')}</span>
-      <button class="mini-btn danger" data-act="modal-del-item" data-index="${idx}" title="删除条目">✕</button>
-    </div>`;
+    rows += '<div class="item-row ' + (idx === sel ? 'active' : '') + '" data-act="item-select" data-index="' + idx + '">' +
+      '<span class="item-dot" style="background:' + esc(it.color || '#58a6ff') + '"></span>' +
+      '<span class="item-name">' + esc(it.name || '未命名') + '</span>' +
+      '<span class="item-type">' + esc(TYPE_LABEL[it.type] || it.type || '') + '</span>' +
+      '<span class="item-group">' + esc(it.group || '') + '</span>' +
+      '<button type="button" class="mini-btn" data-act="modal-move-up" data-index="' + idx + '" title="上移"' + (idx === 0 ? ' disabled style="opacity:.3"' : '') + '>↑</button>' +
+      '<button type="button" class="mini-btn" data-act="modal-move-down" data-index="' + idx + '" title="下移"' + (idx === items.length - 1 ? ' disabled style="opacity:.3"' : '') + '>↓</button>' +
+      '<button type="button" class="mini-btn danger" data-act="modal-del-item" data-index="' + idx + '" title="删除条目">✕</button>' +
+    '</div>';
   });
   let editor = '';
   if (sel >= 0 && sel < items.length){
@@ -1280,81 +1659,89 @@ function entriesTabHtml(m){
     if (type === 'live'){
       const srcKey = it.source || 'codex';
       const ms = matchesFor(srcKey);
-      typeFields = `<div class="form-grid">
-        <label class="field"><span>数据来源</span><select data-field="source">
-          ${(m.sources || []).map(s => `<option value="${esc(s.key)}" ${srcKey === s.key ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}
-        </select></label>
-        <label class="field"><span>额度匹配</span><select data-field="match">
-          ${ms.map(mt => `<option value="${esc(mt.key)}" ${it.match === mt.key ? 'selected' : ''}>${esc(mt.label)}（${esc(mt.key)}）</option>`).join('')}
-        </select></label>
-      </div>`;
+      typeFields = '<div class="form-grid">' +
+        '<label class="field"><span>数据来源</span><select data-field="source">' +
+          (m.sources || []).map(s => '<option value="' + esc(s.key) + '" ' + (srcKey === s.key ? 'selected' : '') + '>' + esc(s.label) + '</option>').join('') +
+        '</select></label>' +
+        '<label class="field"><span>额度匹配</span><select data-field="match">' +
+          ms.map(mt => '<option value="' + esc(mt.key) + '" ' + (it.match === mt.key ? 'selected' : '') + '>' + esc(mt.label) + '（' + esc(mt.key) + '）</option>').join('') +
+        '</select></label>' +
+      '</div>';
     } else if (type === 'deadline'){
-      typeFields = `<div class="form-grid">
-        <label class="field"><span>开始时间（进度比例起点）</span><input type="datetime-local" data-field="start" value="${esc(toLocalInput(it.start))}"></label>
-        <label class="field"><span>到期时间</span><input type="datetime-local" data-field="due" value="${esc(toLocalInput(it.due))}"></label>
-      </div>`;
+      typeFields = '<div class="form-grid">' +
+        '<label class="field"><span>开始时间（进度比例起点）</span><input type="datetime-local" data-field="start" value="' + esc(toLocalInput(it.start)) + '"></label>' +
+        '<label class="field"><span>到期时间</span><input type="datetime-local" data-field="due" value="' + esc(toLocalInput(it.due)) + '"></label>' +
+      '</div>';
     } else {
-      typeFields = `<div class="form-grid">
-        <label class="field"><span>周期数值</span><input type="number" min="1" step="1" data-field="cycle_value" value="${esc(it.cycle_value == null ? 1 : it.cycle_value)}"></label>
-        <label class="field"><span>周期单位</span><select data-field="cycle_unit">
-          ${(m.units || ['小时','天','周','月']).map(u => `<option value="${esc(u)}" ${((it.cycle_unit || '天') === u) ? 'selected' : ''}>${esc(u)}</option>`).join('')}
-        </select></label>
-        <label class="field span2"><span>锚点时间（一次已知重置时刻）</span><input type="datetime-local" data-field="anchor" value="${esc(toLocalInput(it.anchor))}"></label>
-      </div>`;
+      typeFields = '<div class="form-grid">' +
+        '<label class="field"><span>周期数值</span><input type="number" min="1" step="1" data-field="cycle_value" value="' + esc(it.cycle_value == null ? 1 : it.cycle_value) + '"></label>' +
+        '<label class="field"><span>周期单位</span><select data-field="cycle_unit">' +
+          (m.units || ['小时','天','周','月']).map(u => '<option value="' + esc(u) + '" ' + (((it.cycle_unit || '天') === u) ? 'selected' : '') + '>' + esc(u) + '</option>').join('') +
+        '</select></label>' +
+        '<label class="field span2"><span>锚点时间（一次已知重置时刻）</span><input type="datetime-local" data-field="anchor" value="' + esc(toLocalInput(it.anchor)) + '"></label>' +
+      '</div>';
     }
     const palette = m.palette || [];
     const curColor = (it.color || '#58a6ff').toLowerCase();
-    editor = `<div class="item-editor" data-editor="1">
-      <div class="editor-head"><span>编辑条目</span><span class="idx">#${sel + 1}</span></div>
-      <div class="form-grid">
-        <label class="field span2"><span>名称</span><input type="text" data-field="name" value="${escAttr(it.name || '')}" placeholder="条目名称"></label>
-        <label class="field"><span>分组（可空，如 Codex / Antigravity / ZCode）</span><input type="text" data-field="group" value="${escAttr(it.group || '')}" placeholder="可选"></label>
-        <div class="field"><span>品牌色</span>
-          <div class="swatches">
-            ${palette.map(c => `<button type="button" class="swatch ${c.toLowerCase() === curColor ? 'active' : ''}" data-act="item-color" data-color="${esc(c)}" style="background:${esc(c)}" title="${esc(c)}"></button>`).join('')}
-            <input type="color" data-field="color" value="${esc(it.color || '#58a6ff')}">
-          </div>
-        </div>
-      </div>
-      <div class="field"><span>条目类型</span>
-        <div class="seg">
-          ${['live','deadline','cycle'].map(t =>
-            `<button type="button" data-act="item-type" data-type="${t}" class="${type === t ? 'active' : ''}">${TYPE_LABEL[t]}</button>`).join('')}
-        </div>
-      </div>
-      ${typeFields}
-    </div>`;
+    editor = '<div class="item-editor" data-editor="1">' +
+      '<div class="editor-head"><span>编辑条目</span><span class="idx">#' + (sel + 1) + '</span></div>' +
+      '<div class="form-grid">' +
+        '<label class="field span2"><span>名称</span><input type="text" data-field="name" value="' + escAttr(it.name || '') + '" placeholder="条目名称"></label>' +
+        '<label class="field"><span>分组（可空，如 Codex / Antigravity / ZCode）</span><input type="text" data-field="group" value="' + escAttr(it.group || '') + '" placeholder="可选"></label>' +
+        '<div class="field"><span>品牌色</span>' +
+          '<div class="swatches">' +
+            palette.map(c => '<button type="button" class="swatch ' + (c.toLowerCase() === curColor ? 'active' : '') + '" data-act="item-color" data-color="' + esc(c) + '" style="background:' + esc(c) + '" title="' + esc(c) + '"></button>').join('') +
+            '<input type="color" data-field="color" value="' + esc(it.color || '#58a6ff') + '">' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="field"><span>条目类型</span>' +
+        '<div class="seg">' +
+          ['live','deadline','cycle'].map(t =>
+            '<button type="button" data-act="item-type" data-type="' + t + '" class="' + (type === t ? 'active' : '') + '">' + TYPE_LABEL[t] + '</button>').join('') +
+        '</div>' +
+      '</div>' +
+      typeFields +
+    '</div>';
   } else {
-    editor = `<div class="hint">列表为空，点击「＋ 添加条目」创建第一条额度或订阅。</div>`;
+    editor = '<div class="hint">列表为空，点击「＋ 添加条目」创建第一条额度或订阅。</div>';
   }
-  return `<div class="entries-toolbar">
-      <span class="sec-label" style="margin-bottom:0">条目列表（${items.length}）</span>
-      <button class="btn small primary" data-act="modal-add-item">＋ 添加条目</button>
-    </div>
-    <div class="item-list">${rows || '<div class="hint">暂无条目</div>'}</div>
-    ${editor}`;
+  return '<div class="entries-toolbar">' +
+      '<span class="sec-label" style="margin-bottom:0">条目列表（' + items.length + '）</span>' +
+      '<button class="btn small primary" data-act="modal-add-item">＋ 添加条目</button>' +
+    '</div>' +
+    '<div class="item-list">' + (rows || '<div class="hint">暂无条目</div>') + '</div>' +
+    editor;
 }
 
 function activityTabHtml(m){
   const names = m.activity_names || ACTIVITY_ORDER;
   const rules = m.draft.activity_rules || {};
   const detail = (S && S.activity && S.activity.detail) || {};
-  let html = `<div class="hint" style="margin-bottom:8px">三态优先级：working（本地日志最近写入）&gt; idle（命中进程名或可见窗口标题关键词）&gt; offline。后台每 2.5 秒自动探测；进程名 / 关键词留空即停用该检测方式，修改后点击「保存」生效。</div>`;
+  let html = '<div class="hint" style="margin-bottom:8px">三态优先级：working（本地日志最近写入）&gt; idle（命中进程名或可见窗口标题关键词）&gt; offline。「自动」模式下仅通过本机只读方式识别已安装或运行中的工具（卸载后自动隐藏，不触碰凭证或联网）；也可手动设为始终「显示」或「隐藏」。</div>';
   names.forEach((name, i) => {
-    const rule = rules[name] || {process_names:'', window_keywords:''};
+    const rule = rules[name] || {process_names:'', window_keywords:'', visibility:'auto'};
+    const vis = rule.visibility || 'auto';
     const rec = detail[name] || {};
     const st = rec.state || 'offline';
-    html += `<div class="act-card">
-      <div class="act-head">
-        <span class="act-name">${esc(name)}</span>
-        <span class="state-pill ${st}" id="act-pill-${i}">${STATE_LABEL[st] || st}</span>
-        <span class="act-detail" id="act-detail-${i}">${esc(rec.detail || '等待探测…')}</span>
-      </div>
-      <div class="form-grid">
-        <label class="field"><span>进程名（逗号分隔）</span><input type="text" data-act-field="process_names" data-tool="${escAttr(name)}" value="${escAttr(rule.process_names || '')}" placeholder="如 Codex.exe"></label>
-        <label class="field"><span>窗口标题关键词（逗号分隔）</span><input type="text" data-act-field="window_keywords" data-tool="${escAttr(name)}" value="${escAttr(rule.window_keywords || '')}" placeholder="如 codex"></label>
-      </div>
-    </div>`;
+    const inst = !!rec.installed;
+    const instBasis = rec.install_basis || (inst ? '已检测到安装' : '未检测到安装');
+    const visBtns = VIS_OPTIONS.map(([k, lbl]) =>
+      '<button type="button" class="' + (vis === k ? 'active' : '') + '" data-act="act-vis" data-tool="' + escAttr(name) + '" data-vis="' + k + '">' + lbl + '</button>'
+    ).join('');
+    html += '<div class="act-card">' +
+      '<div class="act-head">' +
+        '<span class="act-name">' + esc(name) + '</span>' +
+        '<span class="install-pill ' + (inst ? 'installed' : 'missing') + '" id="act-inst-' + i + '" data-tip="' + escAttr(instBasis) + '">' + (inst ? '已安装' : '未安装') + '</span>' +
+        '<span class="state-pill ' + st + '" id="act-pill-' + i + '">' + (STATE_LABEL[st] || st) + '</span>' +
+        '<div class="act-vis-seg">' + visBtns + '</div>' +
+        '<span class="act-detail" id="act-detail-' + i + '">' + esc(rec.detail || '等待探测…') + '</span>' +
+      '</div>' +
+      '<div class="form-grid">' +
+        '<label class="field"><span>进程名（逗号分隔）</span><input type="text" data-act-field="process_names" data-tool="' + escAttr(name) + '" value="' + escAttr(rule.process_names || '') + '" placeholder="如 Codex.exe"></label>' +
+        '<label class="field"><span>窗口标题关键词（逗号分隔）</span><input type="text" data-act-field="window_keywords" data-tool="' + escAttr(name) + '" value="' + escAttr(rule.window_keywords || '') + '" placeholder="如 codex"></label>' +
+      '</div>' +
+    '</div>';
   });
   return html;
 }
@@ -1366,6 +1753,13 @@ function updateModalLive(){
   names.forEach((name, i) => {
     const rec = detail[name] || {};
     const st = rec.state || 'offline';
+    const inst = !!rec.installed;
+    const instEl = document.getElementById('act-inst-' + i);
+    if (instEl){
+      instEl.className = 'install-pill ' + (inst ? 'installed' : 'missing');
+      instEl.textContent = inst ? '已安装' : '未安装';
+      setTip(instEl, rec.install_basis || (inst ? '已检测到安装' : '未检测到安装'));
+    }
     const pill = document.getElementById('act-pill-' + i);
     if (pill){
       pill.className = 'state-pill ' + st;
@@ -1392,16 +1786,40 @@ function schedulePreviewAppearance(){
   }, 30);
 }
 
-function updateSelectedField(field, value){
+function syncSelectedRowPreview(){
   if (!modal) return;
   const sel = modal.selected;
   const it = modal.draft.items[sel];
+  if (!it) return;
+  const row = $('#modalRoot .item-row[data-index="' + sel + '"]');
+  if (row){
+    const nameEl = row.querySelector('.item-name');
+    if (nameEl) nameEl.textContent = it.name || '未命名';
+    const dotEl = row.querySelector('.item-dot');
+    if (dotEl) dotEl.style.background = it.color || '#58a6ff';
+    const grpEl = row.querySelector('.item-group');
+    if (grpEl) grpEl.textContent = it.group || '';
+  }
+  const curColor = (it.color || '#58a6ff').toLowerCase();
+  const swatches = document.querySelectorAll('#modalRoot .swatch');
+  swatches.forEach(sw => {
+    sw.classList.toggle('active', (sw.dataset.color || '').toLowerCase() === curColor);
+  });
+}
+
+function updateSelectedField(field, value){
+  if (!modal) return;
+  const it = modal.draft.items[modal.selected];
   if (!it) return;
   if (field === 'cycle_value'){
     const n = Number(value);
     it.cycle_value = isFinite(n) && n > 0 ? n : 1;
   } else if (field === 'color'){
     it.color = value || '#58a6ff';
+    syncSelectedRowPreview();
+  } else if (field === 'name' || field === 'group'){
+    it[field] = value;
+    syncSelectedRowPreview();
   } else {
     it[field] = value;
   }
@@ -1428,7 +1846,14 @@ function ensureTypeDefaults(it, type){
    事件绑定
    ============================================================ */
 function handleAction(act, el){
-  if (act === 'settings'){
+  if (act === 'refresh'){
+    const a = api();
+    if (a && a.refresh_live){
+      const btn = $('#btnRefresh');
+      if (btn) btn.classList.add('spinning');
+      a.refresh_live().catch(()=>{});
+    }
+  } else if (act === 'settings'){
     if (S && S.window_state && S.window_state.collapsed && api()){
       api().toggle_collapse().then(() => openModal('appearance')).catch(() => openModal('appearance'));
     } else {
@@ -1468,6 +1893,12 @@ function handleAction(act, el){
   } else if (act === 'modal-del-item'){
     if (!modal) return;
     deleteDraftItem(parseInt(el.dataset.index, 10));
+  } else if (act === 'modal-move-up'){
+    if (!modal) return;
+    moveDraftItem(parseInt(el.dataset.index, 10), -1);
+  } else if (act === 'modal-move-down'){
+    if (!modal) return;
+    moveDraftItem(parseInt(el.dataset.index, 10), 1);
   } else if (act === 'item-select'){
     if (!modal) return;
     modal.selected = parseInt(el.dataset.index, 10);
@@ -1484,16 +1915,77 @@ function handleAction(act, el){
     if (!it) return;
     it.color = el.dataset.color;
     renderModal();
+  } else if (act === 'act-vis'){
+    if (!modal) return;
+    const tool = el.dataset.tool;
+    const vis = el.dataset.vis || 'auto';
+    if (!modal.draft.activity_rules[tool]) modal.draft.activity_rules[tool] = {process_names:'', window_keywords:'', visibility:'auto'};
+    modal.draft.activity_rules[tool].visibility = vis;
+    const seg = el.parentElement;
+    if (seg){
+      Array.from(seg.querySelectorAll('button')).forEach(b => b.classList.toggle('active', b.dataset.vis === vis));
+    }
   }
 }
 
+function handleCtx(cmd){
+  const idx = ctxTargetIndex;
+  hideCtxMenu();
+  const a = api();
+  if (cmd === 'edit-item' && idx >= 0){
+    openModal('entries', idx);
+  } else if (cmd === 'add-item'){
+    openModal('entries', -1, true);
+  } else if (cmd === 'refresh'){
+    if (a && a.refresh_live){
+      const btn = $('#btnRefresh');
+      if (btn) btn.classList.add('spinning');
+      a.refresh_live().catch(()=>{});
+    }
+  } else if (cmd === 'topmost'){
+    if (a && a.toggle_topmost) a.toggle_topmost().catch(()=>{});
+  } else if (cmd === 'collapse'){
+    if (a && a.toggle_collapse) a.toggle_collapse().catch(()=>{});
+  } else if (cmd === 'reset-pos'){
+    if (a && a.reset_position) a.reset_position().catch(()=>{});
+  } else if (cmd === 'settings'){
+    openModal('appearance');
+  } else if (cmd === 'quit'){
+    if (a && a.quit_app) a.quit_app().catch(()=>{});
+  }
+}
+
+document.addEventListener('contextmenu', function(e){
+  const tag = (e.target.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea') return;
+  e.preventDefault();
+  if (modal) return;
+  const ws = S && S.window_state;
+  if (ws && (ws.stage === 'probe' || ws.collapsed)) return;
+  const itemEl = e.target.closest('[data-item-index]');
+  const idx = itemEl ? parseInt(itemEl.dataset.itemIndex, 10) : -1;
+  showCtxMenu(e.clientX, e.clientY, idx);
+});
+
+document.addEventListener('keydown', function(e){
+  if (!modal) return;
+  if (e.key === 'Escape'){
+    e.preventDefault();
+    closeModal(true);
+  } else if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')){
+    e.preventDefault();
+    saveModal();
+  }
+});
+
 document.addEventListener('pointerdown', function(e){
+  if (!e.target.closest('#ctxMenu')) hideCtxMenu();
   if (e.button !== 0) return;
   docDown = {x: e.clientX, y: e.clientY};
-  const modalRoot = e.target.closest('#modalRoot');
-  if (modalRoot) return;
-  const dragTarget = e.target.closest('[data-drag="1"], #viewDock, #viewProbe');
-  if (dragTarget && !e.target.closest('button, input, select, .ring-badge, [data-no-drag]')){
+  if (e.target.closest('#modalRoot') || e.target.closest('#ctxMenu')) return;
+  const dragTarget = e.target.closest('#viewDock, #viewProbe, [data-drag="1"]');
+  if (dragTarget && !e.target.closest('button, input, select, .ring-badge, [data-no-drag]') &&
+      (dragTarget.id === 'viewDock' || dragTarget.id === 'viewProbe' || !e.target.closest('.ring-card, .bar-row, .other-card'))){
     e.preventDefault();
     const a = api();
     if (a && a.begin_drag) a.begin_drag().catch(()=>{});
@@ -1513,7 +2005,7 @@ document.addEventListener('pointerdown', function(e){
 document.addEventListener('dblclick', function(e){
   const handle = e.target.closest('.rh.s');
   if (handle && api()){
-    const ws = S && S.window_state || {};
+    const ws = (S && S.window_state) || {};
     if (ws.stage === 'card' && !ws.docked && !ws.collapsed){
       api().reset_height().catch(()=>{});
     }
@@ -1521,16 +2013,21 @@ document.addEventListener('dblclick', function(e){
 });
 
 document.addEventListener('click', function(e){
+  const ctxEl = e.target.closest('[data-ctx]');
+  if (ctxEl){
+    handleCtx(ctxEl.dataset.ctx);
+    return;
+  }
   const moved = e.isTrusted && docDown && (Math.abs(e.clientX - docDown.x) > 4 || Math.abs(e.clientY - docDown.y) > 4);
   docDown = null;
   if (moved && !e.target.closest('#modalRoot')) return;
-  // 弹窗遮罩点击空白处取消
   if (e.target.matches && e.target.matches('[data-modal-backdrop]')){
     closeModal(true);
     return;
   }
   const actEl = e.target.closest('[data-act]');
   if (actEl){
+    if (actEl.disabled) return;
     handleAction(actEl.dataset.act, actEl);
     return;
   }
@@ -1561,11 +2058,15 @@ document.addEventListener('input', function(e){
     return;
   }
   if (t.dataset && t.dataset.field && t.closest('.item-editor')){
-    updateSelectedField(t.dataset.field, t.value);
+    let val = t.value;
+    if (t.type === 'datetime-local') val = fromLocalInput(val);
+    updateSelectedField(t.dataset.field, val);
     return;
   }
   if (t.id === 'chkAutoSnap'){ modal.draft.dock.auto_snap = t.checked; return; }
   if (t.id === 'chkTopmost'){ modal.draft.dock.topmost = t.checked; return; }
+  if (t.id === 'chkHideTaskbar'){ modal.draft.window.hide_taskbar = t.checked; return; }
+  if (t.id === 'chkAutostart'){ modal.draft.window.autostart = t.checked; return; }
 });
 
 document.addEventListener('change', function(e){
@@ -1573,6 +2074,8 @@ document.addEventListener('change', function(e){
   const t = e.target;
   if (t.id === 'chkAutoSnap'){ modal.draft.dock.auto_snap = t.checked; return; }
   if (t.id === 'chkTopmost'){ modal.draft.dock.topmost = t.checked; return; }
+  if (t.id === 'chkHideTaskbar'){ modal.draft.window.hide_taskbar = t.checked; return; }
+  if (t.id === 'chkAutostart'){ modal.draft.window.autostart = t.checked; return; }
   if (t.dataset && t.dataset.field && t.closest('.item-editor')){
     const field = t.dataset.field;
     let val = t.value;
@@ -1597,7 +2100,6 @@ document.addEventListener('mousemove', function(e){
 });
 document.addEventListener('pointerleave', hideTip);
 
-/* 启动：等待 pywebviewready 后拉取初始状态 */
 async function boot(){
   const a = api();
   if (!a) return;
@@ -1605,6 +2107,7 @@ async function boot(){
     const st = await a.ready();
     if (st && st.ok){
       S = st;
+      if (st.settings) SETTINGS = st.settings;
       renderAll();
     }
   } catch (err){

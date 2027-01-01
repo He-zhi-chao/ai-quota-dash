@@ -1,4 +1,4 @@
 # v2.0 桌面液态玻璃前端：pywebview（Windows 原生 WebView2 渲染 + JS API 桥接）
 pywebview>=5.0
-# 可选依赖：Pillow（现有后端 / 经典 Tk 版同心环光学层使用；缺失时自动降级）
-Pillow>=9.0
+# 可选依赖：仅 v1.2.0 经典 Tk 版（quota_timer.py）同心环光学层使用，v2 不需要
+# Pillow>=9.0

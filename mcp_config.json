@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ai-quota-dashboard": {
+      "command": "python",
+      "args": ["mcp_server.py"]
+    }
+  }
+}

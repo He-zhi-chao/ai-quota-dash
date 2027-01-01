@@ -1,26 +1,22 @@
 # -*- coding: utf-8 -*-
-"""仪表盘 v2 后端服务。
+"""仪表盘 v2 后端服务（无 tkinter / Pillow 依赖）。
 
-完整复用 quota_timer.py 中已验证的核心后端能力：
-  · 实时额度抓取（Codex / Antigravity / ZCode / Token Plan）
-  · DeepSeek / ZCode 峰谷 5 折规则
-  · Win32 ctypes 三态在线检测（offline / idle / working，进程名 + 窗口标题关键词）
-  · data.json 读写（100% 兼容 v1.2.0 已有数据）
-  · 多显示器工作区探测（MonitorFromPoint / GetMonitorInfoW，由 core 提供）
-
-本模块不创建任何 Tk 窗口，仅向 pywebview 前端（ui/index.html）提供线程安全的
-状态快照与配置读写接口。
+核心能力统一复用无 GUI 的 `core` 包：
+  · 实时额度并发抓取（Codex / Antigravity / ZCode / Token Plan，单源完成即增量推送）
+  · DeepSeek / ZCode 峰谷 5 折规则（统一北京时间 UTC+8）
+  · Win32 ctypes 三态在线检测（热缓存 + 低频全量兜底，进程名 + 窗口标题关键词）
+  · data.json 原子读写（100% 兼容 v1.2.0 已有数据）
 """
 
 import copy
-import json
 import os
 import queue
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-import quota_timer as core
+import core
 
 
 def _clamp_int(value, lo, hi, default):
@@ -39,27 +35,34 @@ def _safe_int(value, default=None):
 
 
 class QuotaBackend:
-    """线程安全的后端状态机：数据 / 实时额度 / 活跃态 / 视图快照。"""
+    """线程安全的后端状态机：数据 / 实时额度并发拉取 / 活跃态 / 视图快照。"""
 
     def __init__(self, data_path=None):
         self.data_path = data_path or core.DATA_FILE
         self._lock = threading.RLock()
+        self._live_executor = ThreadPoolExecutor(
+            max_workers=4, thread_name_prefix="qt-live")
         self._init_state()
+
+    def shutdown(self):
+        try:
+            self._live_executor.shutdown(wait=False, cancel_futures=True)
+        except Exception:
+            pass
+
+    @property
+    def live_busy(self):
+        with self._lock:
+            return bool(self._live_in_flight)
 
     # ------------------------------------------------------------------
     # 初始化 / 数据兼容
     # ------------------------------------------------------------------
     def _read_data_file(self):
-        try:
-            with open(self.data_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if isinstance(data, dict):
-                return data
-        except (OSError, ValueError):
-            pass
-        return {}
+        return core.load_json_file(self.data_path)
 
     def _init_state(self):
+        file_existed = os.path.isfile(self.data_path)
         self.data = self._read_data_file()
         raw_items = self.data.get("items") or core.default_items()
         try:
@@ -77,6 +80,7 @@ class QuotaBackend:
         self.win_h = _clamp_int(win.get("height", core.WIN_DEFAULT_H),
                                 core.WIN_MIN_H, core.WIN_MAX_H, core.WIN_DEFAULT_H)
         self.collapsed = bool(win.get("collapsed", False))
+        self.hide_taskbar = bool(win.get("hide_taskbar", False))
 
         edge0 = win.get("dock_edge", "none")
         self.dock_edge = edge0 if edge0 in core.DOCK_EDGES else "none"
@@ -91,7 +95,6 @@ class QuotaBackend:
         else:
             self.user_topmost = top0
 
-        # 外观：与 v1.2.0 数据 100% 兼容；旧默认 82% 一次性迁移为新默认 93%
         app_cfg = self.data.get("appearance")
         app_cfg = app_cfg if isinstance(app_cfg, dict) else {}
         mat0 = app_cfg.get("material", core.MATERIAL_DEFAULT)
@@ -106,36 +109,43 @@ class QuotaBackend:
         self.glass_opacity = _clamp_int(op0, core.GLASS_OPACITY_MIN,
                                         core.GLASS_OPACITY_MAX, core.GLASS_OPACITY_DEFAULT)
 
-        # 实时额度缓存
+        # 实时额度缓存（按源并发拉取）
         self.live_data = {}
         self.live_errors = {}
+        self.live_last_errors = {}
         self.live_stale = {}
         self.live_ok_time = {}
-        self.live_busy = False
+        self._live_in_flight = set()
         self.live_queue = queue.Queue()
         self.live_updated = None
         self._live_updated_ts = None
         self._live_refresh_pending = False
-        self._reset_refreshed = set()
+        self._reset_refreshed = {}  # (src, next_reset) -> unix_ts
 
-        # 活跃态缓存
+        # 活跃态与本机安装状态缓存（首帧即可准确隐藏未安装工具）
+        self._installed = core.detect_installed_tools()
         self._activity = {name: "offline" for name in core.ACTIVITY_NAMES}
         self._activity_detail = {}
         self._activity_ts = 0.0
         self._activity_busy = False
+        self._activity_rerun_pending = False
         self.activity_queue = queue.Queue()
 
+        # 若旧 data.json 触发了条目迁移，立即原子落盘固化
+        if self._items_migrated and file_existed:
+            self.persist_locked()
+
     # ------------------------------------------------------------------
-    # 活跃态探测（Win32 ctypes，后台线程）
+    # 活跃态探测（Win32 ctypes，后台线程；支持 force 排队重跑）
     # ------------------------------------------------------------------
     def activity_rules(self):
         with self._lock:
             return core.resolve_activity_rules(self.data.get("activity_rules"))
 
     def _request_activity_locked(self, force=False):
-        if self._activity_busy and not force:
-            return False
         if self._activity_busy:
+            if force:
+                self._activity_rerun_pending = True
             return False
         self._activity_busy = True
         self._activity_ts = time.time()
@@ -143,7 +153,7 @@ class QuotaBackend:
 
         def worker():
             try:
-                res = core.collect_activity(rules=rules)
+                res = core.collect_activity(rules=rules, full_scan=bool(force))
             except Exception as exc:
                 res = {name: {"state": "offline", "active": False, "age": None,
                               "basis": "探测异常：%s" % exc, "detail": "探测异常"}
@@ -170,16 +180,24 @@ class QuotaBackend:
             if st not in core.ACTIVITY_STATES:
                 st = "working" if rec.get("active") else "offline"
             self._activity[name] = st
+            if "installed" in rec:
+                self._installed[name] = {
+                    "installed": bool(rec.get("installed")),
+                    "basis": rec.get("install_basis") or "未检测到安装",
+                }
+        if self._activity_rerun_pending:
+            self._activity_rerun_pending = False
+            self._activity_ts = 0.0
+            self._request_activity_locked(force=True)
         return True
 
     def request_activity_now(self):
         with self._lock:
             self._activity_ts = 0.0
-            self._activity_busy = False
             return self._request_activity_locked(force=True)
 
     # ------------------------------------------------------------------
-    # 实时额度抓取（后台线程 + 重试，逻辑与 quota_timer.TimerApp 保持一致）
+    # 实时额度并发抓取（按源独立线程 + 单源完成即增量推送）
     # ------------------------------------------------------------------
     def _active_sources_locked(self):
         out = []
@@ -193,80 +211,113 @@ class QuotaBackend:
     def _has_live_items_locked(self):
         return any(it.get("type") == "live" for it in self.items)
 
-    def _live_worker(self, sources):
-        results, errors = {}, {}
-        for src in sources:
-            fetcher = core.LIVE_FETCHERS.get(src)
-            if fetcher is None:
-                errors[src] = "未知数据来源"
-                continue
-            for attempt in range(2):
-                try:
-                    results[src] = fetcher()
-                    break
-                except Exception as exc:
-                    msg = str(exc)[:80]
-                    if attempt == 0 and core.is_transient_error(msg):
-                        time.sleep(1.2)
-                        continue
-                    errors[src] = msg
-                    break
-        self.live_queue.put((results, errors))
+    def _fetch_one_source(self, src):
+        fetcher = core.LIVE_FETCHERS.get(src)
+        if fetcher is None:
+            self.live_queue.put((src, None, "未知数据来源"))
+            return
+        data, err = None, None
+        for attempt in range(2):
+            try:
+                data = fetcher()
+                err = None
+                break
+            except Exception as exc:
+                msg = str(exc)[:100]
+                if attempt == 0 and core.is_transient_error(msg):
+                    time.sleep(1.2)
+                    continue
+                err = msg
+                break
+        self.live_queue.put((src, data, err))
 
-    def _request_live_locked(self):
-        if self.live_busy or not self._has_live_items_locked():
-            return False
-        self.live_busy = True
-        sources = self._active_sources_locked()
-        threading.Thread(target=self._live_worker, args=(sources,),
-                         daemon=True, name="qt-live").start()
-        return True
+    def _request_live_locked(self, sources=None):
+        if sources is None:
+            if not self._has_live_items_locked():
+                return False
+            sources = self._active_sources_locked()
+        submitted = False
+        for src in sources:
+            if src in self._live_in_flight:
+                continue
+            self._live_in_flight.add(src)
+            try:
+                self._live_executor.submit(self._fetch_one_source, src)
+                submitted = True
+            except Exception as exc:
+                self._live_in_flight.discard(src)
+                self.live_queue.put((src, None, str(exc)[:100]))
+                submitted = True
+        return submitted
 
     def request_live_now(self):
         with self._lock:
-            return self._request_live_locked()
+            self._live_updated_ts = time.time()
+            started = self._request_live_locked()
+            if not started and self._live_in_flight:
+                self._live_refresh_pending = True
+            return started
 
     def _drain_live_locked(self):
         got = False
         while True:
             try:
-                results, errors = self.live_queue.get_nowait()
+                src, data, err = self.live_queue.get_nowait()
             except queue.Empty:
                 break
             got = True
             now = datetime.now()
-            self.live_busy = False
-            for src, data in results.items():
+            self._live_in_flight.discard(src)
+            if err is None and data is not None:
                 self.live_data[src] = data
                 self.live_errors[src] = None
+                self.live_last_errors[src] = None
                 self.live_stale[src] = False
                 self.live_ok_time[src] = now
-            for src, err in errors.items():
-                # 有旧数据时保留并标记「待更新」，避免偶发网络错误把额度清零
+            else:
+                msg = err or "获取失败"
+                self.live_last_errors[src] = msg
+                # 有旧数据时保留并标记「待更新」，同时保留最近错误原因供悬停提示
                 if self.live_data.get(src):
                     self.live_errors[src] = None
                     self.live_stale[src] = True
                 else:
-                    self.live_errors[src] = err
+                    self.live_errors[src] = msg
             self.live_updated = now
             self._live_updated_ts = time.time()
+        if not self._live_in_flight and self._live_refresh_pending:
+            self._live_refresh_pending = False
+            self._request_live_locked()
         return got
 
     def _check_reset_due_locked(self, now):
-        if self.live_busy or not self.live_data:
+        if not self.live_data:
             return
-        due = False
+        now_ts = time.time()
+        # 清理超过 24h 的旧键，防止长期运行内存无限增长
+        if len(self._reset_refreshed) > 64:
+            expired = [k for k, ts in self._reset_refreshed.items() if now_ts - ts > 86400]
+            for k in expired:
+                self._reset_refreshed.pop(k, None)
+            if len(self._reset_refreshed) > 100:
+                oldest = sorted(self._reset_refreshed.items(), key=lambda kv: kv[1])
+                for k, _ts in oldest[:len(self._reset_refreshed) - 100]:
+                    self._reset_refreshed.pop(k, None)
+        due_sources = []
         for src in self._active_sources_locked():
+            if src in self._live_in_flight:
+                continue
             for entry in (self.live_data.get(src) or {}).values():
                 nxt = core.parse_reset(entry.get("next_reset"))
                 if nxt is None or nxt > now:
                     continue
                 key = (src, entry.get("next_reset"))
                 if key not in self._reset_refreshed:
-                    self._reset_refreshed.add(key)
-                    due = True
-        if due:
-            self._request_live_locked()
+                    self._reset_refreshed[key] = now_ts
+                    if src not in due_sources:
+                        due_sources.append(src)
+        if due_sources:
+            self._request_live_locked(due_sources)
 
     def tick(self):
         """由主循环周期调用：排空后台队列、触发周期刷新。返回是否有新数据到达。"""
@@ -277,16 +328,16 @@ class QuotaBackend:
             now_ts = time.time()
             if not self._activity_busy and now_ts - self._activity_ts >= core.ACTIVITY_CACHE_SEC:
                 self._request_activity_locked()
-            if not self.live_busy and self._has_live_items_locked():
-                if (self._live_updated_ts is None or self._live_refresh_pending
-                        or now_ts - self._live_updated_ts >= core.LIVE_REFRESH_SEC):
+            if self._has_live_items_locked():
+                if (self._live_updated_ts is None
+                        or (not self._live_in_flight and now_ts - self._live_updated_ts >= core.LIVE_REFRESH_SEC)):
                     self._live_refresh_pending = False
                     self._request_live_locked()
             self._check_reset_due_locked(datetime.now())
         return changed
 
     # ------------------------------------------------------------------
-    # 额度计算（完整复用核心规则）
+    # 额度计算（完整复用 core 规则）
     # ------------------------------------------------------------------
     @staticmethod
     def _pct_text(ratio):
@@ -294,14 +345,29 @@ class QuotaBackend:
             return "—"
         return "%d%%" % round(max(0.0, min(1.0, float(ratio))) * 100)
 
+    def _source_error_tip(self, src):
+        err = self.live_errors.get(src)
+        if err:
+            return "获取失败：%s" % err
+        if self.live_stale.get(src):
+            last_err = self.live_last_errors.get(src)
+            return ("数据待更新：%s" % last_err) if last_err else "数据待更新（保留上次结果）"
+        return ""
+
     def _live_parts(self, item, now):
-        """返回 (ok, ratio, 右上倒计时/文字, 左下重置文字, 右下剩余量, 颜色)；ok=None 读取中。"""
+        """返回 (ok, ratio, 右上倒计时/文字, 左下重置文字, 右下剩余量, 颜色)。
+
+        ok=None 表示尚未首次拉取（读取中）；ok="na" 表示接口已返回成功但无该限制窗口（无限制）；
+        ok=False 表示请求失败。
+        """
         src = item.get("source") or "bigmodel"
         if self.live_errors.get(src):
             return (False, None, "获取失败", "", "", core.RED_TEXT)
+        if src not in self.live_data:
+            return (None, None, "读取中", "", "", core.TEXT_DIM)
         entry = (self.live_data.get(src) or {}).get(item.get("match"))
         if not entry:
-            return (None, None, "读取中", "", "", core.TEXT_DIM)
+            return ("na", None, "无限制", "", "", core.TEXT_DIM)
         ratio = entry.get("ratio")
         if not isinstance(ratio, (int, float)):
             return (False, None, "获取失败", "", "", core.RED_TEXT)
@@ -321,7 +387,6 @@ class QuotaBackend:
         return "token plan" in (item.get("name") or "").lower()
 
     def _split_items(self):
-        """三大主力同心环分组 / 其余横向卡片 / 底部统一条形区（Token Plan 在上，deadline 在后）。"""
         ring_groups = {k: [] for k in core.RING_ORDER}
         token_rows, deadline_rows = [], []
         other_cards, other_map = [], {}
@@ -383,22 +448,26 @@ class QuotaBackend:
             rem = (when - now).total_seconds() if when is not None else None
             return {"ok": ok, "ratio": ratio, "remaining": rem, "when": when,
                     "right": right, "extra": extra, "detail": detail, "col": col,
-                    "stale": bool(self.live_stale.get(src))}
+                    "stale": bool(self.live_stale.get(src)),
+                    "error": self._source_error_tip(src)}
         st = core.item_status(item, now)
         if st is None:
             return {"ok": False, "ratio": None, "remaining": None, "when": None,
                     "right": "待设置", "extra": "", "detail": "", "col": core.RED,
-                    "stale": False}
+                    "stale": False, "error": "请设置有效的周期 / 锚点时间"}
         return {"ok": True, "ratio": st["ratio"], "remaining": st["remaining"],
                 "when": st["next"], "right": core.fmt_remaining(st["remaining"]),
                 "extra": st["label"], "detail": "",
-                "col": core.status_color(st["ratio"], st["remaining"]), "stale": False}
+                "col": core.status_color(st["ratio"], st["remaining"]),
+                "stale": False, "error": ""}
 
     def _outer_text(self, slot):
         if slot is None:
             return "—"
         if slot["ok"] is None:
             return "读取中"
+        if slot["ok"] == "na":
+            return "无限制"
         if not slot["ok"]:
             return "获取失败"
         if slot["when"] is not None and slot["remaining"] is not None:
@@ -423,6 +492,8 @@ class QuotaBackend:
             return "—"
         if slot["ok"] is None:
             return "读取中"
+        if slot["ok"] == "na":
+            return "无限制"
         if not slot["ok"]:
             return "获取失败"
         if slot["when"] is not None and slot["remaining"] is not None:
@@ -444,13 +515,15 @@ class QuotaBackend:
         indices = ring_groups.get(key) or []
         if not indices:
             return None
-        short, _long = self._ring_items(indices)
-        if short is None:
-            return None
-        slot = self._ring_slot(short, now)
-        ratio = slot.get("ratio") if slot else None
-        if isinstance(ratio, (int, float)):
-            return max(0.0, min(1.0, float(ratio)))
+        short, long_ = self._ring_items(indices)
+        # 优先使用 5h 外环；无 5h 限制或无数据时自动回退周/月额度
+        for cand in (short, long_):
+            if cand is None:
+                continue
+            slot = self._ring_slot(cand, now)
+            ratio = slot.get("ratio") if slot else None
+            if isinstance(ratio, (int, float)):
+                return max(0.0, min(1.0, float(ratio)))
         return None
 
     def _row_parts(self, item, now):
@@ -458,6 +531,8 @@ class QuotaBackend:
             ok, ratio, right, extra, detail, col = self._live_parts(item, now)
             if ok is None:
                 return (False, None, "读取中", "", core.TEXT_DIM)
+            if ok == "na":
+                return (False, None, "无限制", "", core.TEXT_DIM)
             if not ok:
                 return (False, None, "获取失败", "", core.RED)
             left = " · ".join(p for p in (detail, extra) if p)
@@ -488,10 +563,10 @@ class QuotaBackend:
             if st is None:
                 return {"ok": False, "remaining": None, "when": None, "kind": "deadline",
                         "quota": "", "quota_col": core.TEXT_DIM, "stale": False,
-                        "extra": "", "col": brand, "error": "待设置"}
+                        "extra": "", "col": brand, "error": "待设置", "error_tip": "请设置有效的到期时间"}
             return {"ok": True, "remaining": st["remaining"], "when": st["next"],
                     "kind": "deadline", "quota": "", "quota_col": core.TEXT_DIM,
-                    "stale": False, "extra": "", "col": brand, "error": ""}
+                    "stale": False, "extra": "", "col": brand, "error": "", "error_tip": ""}
         if item.get("type") == "live":
             src = item.get("source") or "bigmodel"
             ok, ratio, rtext, extra, detail, _col = self._live_parts(item, now)
@@ -499,27 +574,32 @@ class QuotaBackend:
             when = core.parse_reset(entry.get("next_reset")) if entry else None
             rem = (when - now).total_seconds() if when is not None else None
             stale = bool(self.live_stale.get(src))
+            tip = self._source_error_tip(src)
             if ok is None:
                 return {"ok": None, "remaining": None, "when": None, "kind": "live",
                         "quota": "读取中", "quota_col": core.TEXT_DIM, "stale": False,
-                        "extra": "", "col": brand, "error": ""}
+                        "extra": "", "col": brand, "error": "", "error_tip": ""}
+            if ok == "na":
+                return {"ok": "na", "remaining": None, "when": None, "kind": "live",
+                        "quota": "无限制", "quota_col": core.TEXT_DIM, "stale": False,
+                        "extra": "无限制", "col": brand, "error": "", "error_tip": ""}
             if not ok:
                 return {"ok": False, "remaining": None, "when": None, "kind": "live",
                         "quota": "获取失败", "quota_col": core.RED_TEXT, "stale": False,
-                        "extra": "", "col": brand, "error": ""}
+                        "extra": "", "col": brand, "error": "", "error_tip": tip}
             quota_txt = detail or (rtext if when is None else "")
             return {"ok": True, "remaining": rem, "when": when, "kind": "live",
                     "quota": quota_txt, "quota_col": core.status_text_color(ratio),
                     "stale": stale, "extra": extra or (rtext if when is None else ""),
-                    "col": brand, "error": ""}
+                    "col": brand, "error": "", "error_tip": tip}
         st = core.item_status(item, now)
         if st is None:
             return {"ok": False, "remaining": None, "when": None, "kind": "cycle",
                     "quota": "", "quota_col": core.TEXT_DIM, "stale": False,
-                    "extra": "", "col": brand, "error": "待设置"}
+                    "extra": "", "col": brand, "error": "待设置", "error_tip": "请设置有效的周期 / 锚点时间"}
         return {"ok": True, "remaining": st["remaining"], "when": st["next"],
                 "kind": "cycle", "quota": "", "quota_col": core.TEXT_DIM,
-                "stale": False, "extra": "", "col": brand, "error": ""}
+                "stale": False, "extra": "", "col": brand, "error": "", "error_tip": ""}
 
     def _bar_days_text(self, info):
         when = info.get("when")
@@ -563,7 +643,6 @@ class QuotaBackend:
             if info.get("ok") is False:
                 return "—", core.RED_TEXT, None, core.RED
             return "—", core.TEXT_DIM, None, core.BAR_TRACK
-        # 顶边灵动岛 Token Plan 微光条统一为清透亮青蓝，与主界面 30 天进度条 / 订阅微光条同色系
         return ("%d%%" % round(ratio * 100), core.status_text_color(ratio),
                 ratio, getattr(core, "SAFE_BAR", "#3cb8f5"))
 
@@ -607,25 +686,39 @@ class QuotaBackend:
     def snapshot(self, now=None):
         with self._lock:
             now = now or datetime.now()
+            rules = core.resolve_activity_rules(self.data.get("activity_rules"))
             states = {}
             activity = {}
+            visible_names = []
             for name in core.ACTIVITY_NAMES:
                 st = self._activity.get(name, "offline")
                 if st not in core.ACTIVITY_STATES:
                     st = "offline"
                 states[name] = st
                 rec = self._activity_detail.get(name) or {}
+                inst = self._installed.get(name) or {"installed": False, "basis": "未检测到安装"}
+                effective_installed = bool(inst.get("installed") or st in ("working", "idle"))
+                install_basis = rec.get("install_basis") or inst.get("basis") or "未检测到安装"
+                if not inst.get("installed") and st in ("working", "idle"):
+                    install_basis = "运行中检测"
+                vis_mode = (rules.get(name) or {}).get("visibility", "auto")
+                visible = core.is_tool_visible(vis_mode, effective_installed, st)
+                if visible:
+                    visible_names.append(name)
                 activity[name] = {
                     "state": st,
-                    "detail": rec.get("detail") or "",
+                    "detail": rec.get("detail") or ("" if effective_installed else "未检测到本机安装"),
                     "basis": rec.get("basis") or "",
                     "age": rec.get("age"),
+                    "installed": effective_installed,
+                    "install_basis": install_basis,
+                    "visibility": vis_mode,
+                    "visible": visible,
                 }
             _dsh_peak, dsh_badge, dsh_col, dsh_tip = core.deepseek_peak_state(now)
             glm_peak, glm_tip, glm_col = core.glm_peak_state(now)
             ring_groups, other_cards, bar_indices = self._split_items()
 
-            # ① 三大主力双同心环
             rings = []
             for key in core.RING_ORDER:
                 indices = ring_groups.get(key) or []
@@ -655,6 +748,19 @@ class QuotaBackend:
                     if act_key and states.get(act_key) == "working":
                         working = True
                         break
+                card_err = (short_slot.get("error") if short_slot else "") or \
+                           (long_slot.get("error") if long_slot else "")
+                card_src = None
+                for i in indices:
+                    it = self.items[i]
+                    if it.get("type") == "live" and it.get("source"):
+                        card_src = it.get("source")
+                        break
+                src_meta = (core.summarize_source_windows(self.live_data.get(card_src))
+                            if card_src else {"has_5h_limit": None, "windows": [], "window_labels": []})
+                outer_avail = (short_slot is not None and short_slot["ok"] != "na")
+                inner_avail = (long_slot is not None and long_slot["ok"] != "na")
+                single_ring = (not outer_avail and inner_avail and long_slot["ok"] is True)
                 rings.append({
                     "key": key,
                     "state": states.get(key, "offline"),
@@ -662,7 +768,12 @@ class QuotaBackend:
                     "indices": list(indices),
                     "first_index": indices[0],
                     "dot": dot,
+                    "error": card_err,
+                    "has_5h_limit": src_meta["has_5h_limit"],
+                    "detected_windows": src_meta["windows"],
+                    "single_ring": single_ring,
                     "outer": {
+                        "available": outer_avail,
                         "ratio": outer_ratio,
                         "pct": self._pct_text(outer_ratio),
                         "pct_col": outer_txt,
@@ -671,8 +782,10 @@ class QuotaBackend:
                         "num": self._outer_text(short_slot),
                         "label": "5h",
                         "text_col": outer_txt,
+                        "error": short_slot.get("error") if short_slot else "",
                     },
                     "inner": {
+                        "available": inner_avail,
                         "ratio": inner_ratio,
                         "pct": self._pct_text(inner_ratio),
                         "pct_col": core.dim_brightness(inner_txt, 0.88),
@@ -681,13 +794,13 @@ class QuotaBackend:
                         "num": self._inner_text(long_slot),
                         "label": ilabel,
                         "text_col": inner_txt,
+                        "error": long_slot.get("error") if long_slot else "",
                     },
                     "badge": ({"text": ("高峰" if glm_peak else "5折"),
                                "col": glm_col, "tip": glm_tip,
                                "peak": bool(glm_peak)} if key == "ZCode" else None),
                 })
 
-            # ② 其余横向卡片（默认数据为空，保持与 v1 一致的兜底渲染数据）
             others = []
             for indices in other_cards:
                 if len(indices) == 1:
@@ -701,18 +814,21 @@ class QuotaBackend:
                         ok, ratio, right, extra, detail, col = self._live_parts(item, now)
                         src = item.get("source") or "bigmodel"
                         stale = bool(ok) and bool(self.live_stale.get(src))
+                        err_tip = self._source_error_tip(src)
                         bottom = detail
                         if stale:
                             bottom = (bottom + " · 待更新") if bottom else "待更新"
                         if ok is None:
                             right, col = "读取中", core.TEXT_DIM
+                        elif ok == "na":
+                            right, col, bottom = "无限制", core.TEXT_DIM, ""
                         elif not ok:
                             right, col, bottom = "获取失败", core.RED_TEXT, ""
                         others.append({
                             "kind": "single", "index": idx, "name": name, "dot": dot,
                             "ok": ok, "ratio": ratio, "right": right,
                             "bottom_left": extra, "bottom_right": bottom,
-                            "col": col, "stale": stale,
+                            "col": col, "stale": stale, "error": err_tip,
                             "bottom_right_col": core.YELLOW if stale else core.TEXT_DIM,
                         })
                     else:
@@ -723,6 +839,7 @@ class QuotaBackend:
                                 "ok": False, "ratio": None, "right": "待设置",
                                 "bottom_left": "点击卡片设置周期 / 到期时间",
                                 "bottom_right": "", "col": core.RED, "stale": False,
+                                "error": "请设置有效的周期 / 到期时间",
                                 "bottom_right_col": core.TEXT_DIM,
                             })
                         else:
@@ -734,7 +851,7 @@ class QuotaBackend:
                                 "right": core.fmt_remaining(st["remaining"]),
                                 "bottom_left": st["label"],
                                 "bottom_right": "剩余 %d%%" % round(ratio * 100),
-                                "col": col, "stale": False,
+                                "col": col, "stale": False, "error": "",
                                 "bottom_right_col": core.TEXT_DIM,
                             })
                 else:
@@ -747,10 +864,11 @@ class QuotaBackend:
                         src = item.get("source") or "bigmodel"
                         stale = bool(item.get("type") == "live" and ok
                                      and self.live_stale.get(src))
+                        err_tip = self._source_error_tip(src) if item.get("type") == "live" else ""
                         rows.append({
                             "index": idx, "label": self._sub_label(item),
                             "ok": ok, "ratio": ratio, "right": right,
-                            "extra": extra, "col": col, "stale": stale,
+                            "extra": extra, "col": col, "stale": stale, "error": err_tip,
                         })
                     others.append({
                         "kind": "group",
@@ -758,7 +876,6 @@ class QuotaBackend:
                         "dot": dot, "indices": list(indices), "rows": rows,
                     })
 
-            # ③ 底部统一条形区：Token Plan 在上，订阅到期在后
             bars = []
             for idx in bar_indices:
                 item = self.items[idx]
@@ -773,6 +890,8 @@ class QuotaBackend:
                 right_txt = self._bar_days_text(info)
                 if info.get("ok") is None:
                     right_txt, days_col = "—", core.TEXT_DIM
+                elif info.get("ok") == "na":
+                    right_txt, days_col = "无限制", core.TEXT_DIM
                 elif info.get("ok") is False and info.get("error"):
                     right_txt, days_col = info["error"], core.RED_TEXT
                 suffix = ""
@@ -791,6 +910,7 @@ class QuotaBackend:
                     "quota": info.get("quota") or "",
                     "quota_col": info.get("quota_col") or core.TEXT_DIM,
                     "stale": bool(info.get("stale")),
+                    "error": info.get("error_tip") or "",
                     "days_main": right_txt, "days_suffix": suffix,
                     "days_col": days_col,
                     "rows": [round(max(0.0, min(1.0, float(r))), 4) for r in rows],
@@ -798,7 +918,6 @@ class QuotaBackend:
                     "bar_col": bar_col,
                 })
 
-            # ④ 吸附预览条（灵动岛 / 侧边 HUD / 探头）数据
             peek_rings = {}
             for key in core.RING_ORDER:
                 ratio = self._tool_outer_ratio(key, ring_groups, now)
@@ -812,10 +931,22 @@ class QuotaBackend:
             token_txt, token_col, token_ratio, token_bar_col = self._peek_token_summary(now)
             deadlines = self._peek_deadline_summaries(now)
 
+            sources_meta = {}
+            for src in self._active_sources_locked():
+                meta = core.summarize_source_windows(self.live_data.get(src))
+                sources_meta[src] = {
+                    "ok": bool(src in self.live_data and not self.live_errors.get(src)),
+                    "has_5h_limit": meta["has_5h_limit"],
+                    "windows": meta["windows"],
+                    "window_labels": meta["window_labels"],
+                }
+
             return {
                 "ok": True,
                 "now": now.isoformat(timespec="seconds"),
                 "activity": {
+                    "names": list(core.ACTIVITY_NAMES),
+                    "visible": visible_names,
                     "states": states,
                     "detail": activity,
                     "dsh": {"badge": dsh_badge, "col": dsh_col, "tip": dsh_tip},
@@ -826,6 +957,7 @@ class QuotaBackend:
                 "others": others,
                 "bars": bars,
                 "peek": {
+                    "visible": visible_names,
                     "states": states,
                     "rings": peek_rings,
                     "dsh_badge": dsh_badge,
@@ -836,15 +968,18 @@ class QuotaBackend:
                     "deadlines": deadlines,
                 },
                 "live": {
+                    "busy": bool(self._live_in_flight),
                     "updated": self.live_updated.isoformat(timespec="seconds")
                     if self.live_updated else None,
                     "errors": {k: v for k, v in self.live_errors.items() if v},
+                    "last_errors": {k: v for k, v in self.live_last_errors.items() if v},
                     "stale": [k for k, v in self.live_stale.items() if v],
+                    "sources_meta": sources_meta,
                 },
             }
 
     # ------------------------------------------------------------------
-    # 设置读写 / 持久化
+    # 设置读写 / 持久化（原子写入）
     # ------------------------------------------------------------------
     def topmost_effective(self):
         return True if self.dock_edge in core.DOCK_EDGES else bool(self.user_topmost)
@@ -861,6 +996,10 @@ class QuotaBackend:
                     "auto_snap": bool(self.dock_auto_snap),
                     "mode": self.dock_display_mode,
                     "topmost": bool(self.user_topmost),
+                },
+                "window": {
+                    "hide_taskbar": bool(self.hide_taskbar),
+                    "autostart": bool(core.get_autostart_enabled()),
                 },
                 "activity_rules": self.activity_rules(),
                 "items": copy.deepcopy(self.items),
@@ -892,7 +1031,7 @@ class QuotaBackend:
             return changed, self.material_mode, int(self.glass_opacity)
 
     def update_settings(self, payload):
-        """应用设置弹窗保存：appearance / dock / activity_rules / items，并持久化 data.json。"""
+        """应用设置弹窗保存：appearance / dock / window / activity_rules / items。"""
         if not isinstance(payload, dict):
             return
         with self._lock:
@@ -917,15 +1056,28 @@ class QuotaBackend:
                     self.dock_display_mode = mode
                 if "topmost" in dock:
                     self.user_topmost = bool(dock.get("topmost"))
+            win_cfg = payload.get("window")
+            if isinstance(win_cfg, dict):
+                if "hide_taskbar" in win_cfg:
+                    self.hide_taskbar = bool(win_cfg.get("hide_taskbar"))
+                if "autostart" in win_cfg:
+                    try:
+                        core.set_autostart_enabled(bool(win_cfg.get("autostart")))
+                    except Exception:
+                        pass
             rules = payload.get("activity_rules")
             if isinstance(rules, dict):
                 out = {}
                 for name in core.ACTIVITY_NAMES:
                     src = rules.get(name)
                     src = src if isinstance(src, dict) else {}
+                    vis = str(src.get("visibility", "auto") or "auto").strip().lower()
+                    if vis not in core.ACTIVITY_VISIBILITY_MODES:
+                        vis = "auto"
                     out[name] = {
                         "process_names": str(src.get("process_names", "") or "").strip(),
                         "window_keywords": str(src.get("window_keywords", "") or "").strip(),
+                        "visibility": vis,
                     }
                 self.data["activity_rules"] = out
                 self._activity_ts = 0.0
@@ -940,8 +1092,10 @@ class QuotaBackend:
                     except Exception:
                         continue
                 self.items = cleaned
-                # 条目变化后立刻触发一次实时额度刷新（即使当前有请求在途，完成后也会立即再刷）
-                self._live_refresh_pending = True
+                if self._live_in_flight:
+                    self._live_refresh_pending = True
+                else:
+                    self._live_updated_ts = None
             self.persist_locked()
 
     def persist(self):
@@ -960,6 +1114,7 @@ class QuotaBackend:
         win["width"] = int(self.win_w)
         win["height"] = int(self.win_h)
         win["collapsed"] = bool(self.collapsed)
+        win["hide_taskbar"] = bool(self.hide_taskbar)
         win["topmost"] = bool(self.topmost_effective())
         win["dock_edge"] = self.dock_edge if self.dock_edge in core.DOCK_EDGES else "none"
         win["dock_offset"] = int(self.dock_offset)
@@ -976,8 +1131,6 @@ class QuotaBackend:
             "v": core.GLASS_APPEARANCE_VERSION,
         }
         try:
-            os.makedirs(os.path.dirname(os.path.abspath(self.data_path)), exist_ok=True)
-            with open(self.data_path, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, ensure_ascii=False, indent=2)
+            core.atomic_write_json(self.data_path, self.data)
         except OSError:
             pass

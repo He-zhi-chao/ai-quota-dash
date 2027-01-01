@@ -1,0 +1,21 @@
+{
+  "name": "ai-quota-dashboard",
+  "displayName": "AI 额度与智能体看板",
+  "version": "2.1.0",
+  "description": "Query real-time AI coding quotas (Codex, Antigravity, ZCode, Token Plan), check DeepSeek/ZCode 50% off-peak pricing, inspect installed local AI agent activity (including Claude), manage subscription deadlines, and launch the desktop HUD.",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "查一下我现在的 Codex、Antigravity、ZCode 和 Token Plan 剩余额度",
+    "现在北京时间是 DeepSeek / ZCode 的 5 折低谷期吗？下次切换是什么时候？",
+    "看看本机安装了哪些智能体工具、哪些正在干活，顺便打开桌面看板"
+  ],
+  "author": {
+    "name": "He-zhi-chao",
+    "url": "https://github.com/He-zhi-chao"
+  },
+  "homepage": "https://github.com/He-zhi-chao/ai-quota-dash",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/He-zhi-chao/ai-quota-dash.git"
+  }
+}

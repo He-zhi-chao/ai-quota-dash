@@ -34,57 +34,79 @@ except Exception:
     Image = ImageChops = ImageDraw = ImageFilter = ImageTk = None
     HAS_PIL = False
 
+import core as _core
+from core.config import (  # noqa: F401
+    APP_DIR, DATA_FILE, HOME_DIR, APPDATA_DIR, LOCALAPPDATA_DIR,
+    BG, HEADER_BG, CARD_BG, CARD_HOVER, CARD_BORDER, TRACK_BG, RING_TRACK,
+    BAR_TRACK, BAR_TICK_COLOR, BAR_TICK_ALPHA, TEXT_MAIN, TEXT_SUB, TEXT_DIM,
+    GREEN, GREEN_TEXT, YELLOW, YELLOW_TEXT, ORANGE, ORANGE_TEXT, RED, RED_TEXT,
+    SAFE_BAR, SAFE_TEXT, BADGE_GREEN, BADGE_GREEN_BORDER, RING_LABEL,
+    HEADER_ICON, ACCENT, BORDER, INPUT_BG,
+    WIN_W, WIN_MIN_W, WIN_MAX_W, WIN_DEFAULT_H, WIN_MIN_H, WIN_MAX_H,
+    DOCK_EDGES, DOCK_SNAP_DIST, DOCK_UNDOCK_DIST, DOCK_MAGNET_BREAK_DIST,
+    DOCK_EXPAND_DELAY_MS, DOCK_PROBE_WAKE_MS, DOCK_PEEK_EXPAND_MS,
+    DOCK_COLLAPSE_DELAY_MS, DOCK_POLL_MS, DOCK_ANIM_MS, DOCK_ANIM_TICK_MS,
+    DOCK_ANIM_ALPHA, DOCK_BOUNDARY_ALPHA, DOCK_SLIDE_DIST, DOCK_RETRACT_DIST,
+    PEEK_PROBE_THICK, PEEK_PROBE_ALPHA, DOCK_MODE_ISLAND, DOCK_MODE_PROBE,
+    DOCK_DISPLAY_MODES,
+    MATERIAL_MATTE, MATERIAL_LIQUID, MATERIAL_MODES, MATERIAL_DEFAULT,
+    GLASS_APPEARANCE_VERSION, GLASS_OPACITY_MIN, GLASS_OPACITY_MAX,
+    GLASS_OPACITY_DEFAULT, GLASS_TINT_RGB, GLASS_PANEL_RADIUS,
+    GLASS_SHEEN_MAX_ALPHA, GLASS_DRAG_ALPHA, GLASS_CARD_HIGHLIGHT_ALPHA,
+    GLASS_CARD_BG, GLASS_CARD_OFFLINE_BG, GLASS_CARD_HOVER, GLASS_CARD_BORDER,
+    GLASS_CARD_BORDER_HOVER, GLASS_RIM_WIDTH,
+    PEEK_TOP_H, PEEK_TOP_MIN_W, PEEK_TOP_MAX_W, PEEK_SIDE_W, PEEK_RADIUS,
+    RING_ORDER, HEADER_H, UNITS, UNIT_HOURS, PALETTE, LIVE_SOURCES,
+    ITEM_TYPE_FIELDS,
+    _hex_rgb, lerp_color, _mix_white, dim_brightness,
+    _peek_shape_points, _rounded_rect_points,
+    live_source_label, live_match_label,
+    clean_item, default_items, migrate_items,
+    load_json_file, atomic_write_json,
+)
+from core.time_rules import (  # noqa: F401
+    BEIJING_TZ, GLM_PEAK_START_HOUR, GLM_PEAK_END_HOUR,
+    parse_dt, add_months, cycle_value, next_reset, prev_reset, item_status,
+    fmt_day, parse_reset, _parse_utc_timestamp, fmt_remaining,
+    status_color, status_text_color, to_beijing, deepseek_peak_state,
+    glm_peak_state, days_bar_color, days_text_color,
+    bar_rows_for, bar_row_metrics,
+)
+from core.fetchers import (  # noqa: F401
+    BIGMODEL_API, ZCODE_CONFIG, LIVE_REFRESH_SEC, CODEX_AUTH, CODEX_USAGE_API,
+    BAILIAN_CLI, BAILIAN_AUTH_RE, AGY_DAEMON_DIR, AGY_QUOTA_RPC,
+    bigmodel_api_keys, fetch_codex_usage, fetch_bigmodel_limits,
+    find_node_executable, find_bailian_cli, fetch_bailian_usage,
+    fetch_antigravity_usage, LIVE_FETCHERS, is_transient_error,
+)
+from core.activity import (  # noqa: F401
+    ACTIVITY_NAMES, ACTIVITY_WINDOW_SEC, ACTIVITY_CACHE_SEC, ACTIVITY_STATES,
+    ACTIVITY_TAIL_BYTES, ACTIVITY_DEFAULT_RULES, GEMINI_ACTIVE_MAX_AGE,
+    ZCODE_ACTIVE_EVENT_PREFIXES, GEMINI_LOG, GEMINI_TURN_RE, LOG_TS_RE,
+    TRAE_AGENT_DB_ROOTS,
+    _activity_result, _tail_lines, _probe_codex_activity, _probe_zcode_activity,
+    _probe_antigravity_activity, _probe_dsh_activity, _probe_gemini_activity,
+    _probe_trae_activity, _ACTIVITY_PROBES, _PROCESSENTRY32W,
+    snapshot_process_names, visible_window_titles, split_activity_patterns,
+    _normalize_process_pattern, resolve_activity_rules,
+    match_activity_processes, match_activity_windows, classify_activity_state,
+    collect_activity, activity_key_for,
+)
+from core.win32 import (  # noqa: F401
+    virtual_screen_bounds, monitor_rects_at, _MONITORINFO,
+    _ACCENTPOLICY, _WINCOMPATTRDATA,
+)
+
 # ---------------- 基础配置 ----------------
-# 兼容源码运行与 PyInstaller 单文件打包：打包后 data.json 保存在 exe 同目录
-APP_DIR = (os.path.dirname(sys.executable)
-           if getattr(sys, "frozen", False)
-           else os.path.dirname(os.path.abspath(__file__)))
-DATA_FILE = os.path.join(APP_DIR, "data.json")
-HOME_DIR = os.path.expanduser("~")
-APPDATA_DIR = os.environ.get("APPDATA") or os.path.join(HOME_DIR, "AppData", "Roaming")
-LOCALAPPDATA_DIR = os.environ.get("LOCALAPPDATA") or os.path.join(HOME_DIR, "AppData", "Local")
-
-BG = "#14171d"
-HEADER_BG = "#171b22"
-CARD_BG = "#1d222b"
-CARD_HOVER = "#242b36"
-CARD_BORDER = "#2f3848"
-TRACK_BG = "#2b3444"
-RING_TRACK = "#27303f"    # 同心环底轨（较原 #2b3444 略压暗一点，衬托亮色细光弧的悬浮感）
-BAR_TRACK = "#212a38"     # 底部 30 天进度条底槽（干净极暗灰蓝，衬托悬浮发光条）
-BAR_TICK_COLOR = "#141920"  # HUD 10 / 20 天分度刻痕颜色（接近卡片底色）
-BAR_TICK_ALPHA = 138        # 分度刻痕半透明叠加（约 54%）
-TEXT_MAIN = "#f0f4f9"
-TEXT_SUB = "#a1adbd"
-TEXT_DIM = "#7f8a9b"
-GREEN = "#34e672"         # 图形 / 圆环 / 进度条：清透翠绿
-GREEN_TEXT = "#4ef086"    # 绿色系文字
-YELLOW = "#fbbf24"        # 明快琥珀黄
-YELLOW_TEXT = "#fcd34d"
-ORANGE = "#ff9f4d"
-ORANGE_TEXT = "#ffb366"
-RED = "#ff5a5f"           # 清晰亮红
-RED_TEXT = "#ff7075"
-SAFE_BAR = "#3cb8f5"      # 底部条形图“>7 天”进度条：清透亮青蓝
-SAFE_TEXT = "#7dd3fc"     # 底部条形图“>7 天”右侧剩余天数文字
-BADGE_GREEN = "#4ade80"   # 5折角标文字
-BADGE_GREEN_BORDER = "#22c55e"
-RING_LABEL = "#9aa6b8"    # 环卡左下角 5h / 周 / 月 标签：清晰浅银灰
-HEADER_ICON = "#9aa7b8"   # 标题栏右侧图标（齿轮 / 最小化 / 关闭）
-ACCENT = "#4c8dff"
-BORDER = "#2c3545"
-INPUT_BG = "#242a34"
-
 FONT = "Microsoft YaHei UI"
 FONT_MONO = "Consolas"
 FONT_SYM = "Segoe UI Symbol"
 
 # ---------------- 统一 3 档字号体系（pt） ----------------
-# 大号：主标题与核心数值（Bold）；中号：主体信息与数据（Bold / Regular）；小号：弱辅助与角标（Regular）
-FS_LG = 11.0    # 窗口标题、环卡标题、环心上方 5h 主百分比
-FS_MD = 9.5     # 胶囊工具名、底栏名称/剩余额度、环心下方百分比、倒计时与天数日期
-FS_SM = 8.5     # 5折/高峰角标、5h/周/月 标签、Token Plan 右侧“重置”等弱辅助
-FS_XS = 7.5     # 吸附预览条侧边环卡下方的极小号短名（Codex / Anti / ZCode）
+FS_LG = 11.0
+FS_MD = 9.5
+FS_SM = 8.5
+FS_XS = 7.5
 
 
 def _pt_to_px(pt, root=None):
@@ -103,439 +125,87 @@ def ui_font(pt, bold=False, mono=False, sym=False, root=None):
     px = _pt_to_px(pt, root)
     return (family, px, "bold") if bold else (family, px)
 
-WIN_W = 476            # 默认窗口宽度：顶部 6 个活跃胶囊单行排开
-WIN_MIN_W = 420        # 拖拽缩放下限宽度
-WIN_MAX_W = 720        # 拖拽缩放上限宽度
-WIN_DEFAULT_H = 430    # 默认推荐高度（双击底边恢复）
-WIN_MIN_H = 300        # 拖拽缩放下限高度
-WIN_MAX_H = 900        # 拖拽缩放上限高度
-RESIZE_EDGE = 6        # 四边拖拽热区宽度
-RESIZE_CORNER = 14     # 四角拖拽热区尺寸
 
-# ---------------- 屏幕三向边缘吸附 + 悬停展开预览条 ----------------
-DOCK_EDGES = ("top", "left", "right")
-DOCK_SNAP_DIST = 24          # 拖拽时距当前显示器工作区边缘 ≤24px 触发磁吸贴边并亮起提示光带
-DOCK_UNDOCK_DIST = 36        # 磁吸 / 已吸附状态需向屏幕内侧拖离超过 36px 才能挣脱并熄灭光带
-DOCK_MAGNET_BREAK_DIST = DOCK_UNDOCK_DIST
-DOCK_EXPAND_DELAY_MS = 180   # 常驻灵动岛：鼠标停留预览条 180ms 展开完整仪表盘
-DOCK_PROBE_WAKE_MS = 100     # 半隐藏探头：触碰 10px 探头边停留 100ms 滑出灵动岛预览条
-DOCK_PEEK_EXPAND_MS = 240    # 半隐藏探头：在灵动岛上继续停留 240ms 或单击展开完整仪表盘
-DOCK_COLLAPSE_DELAY_MS = 350 # 鼠标离开窗口 350ms 后平滑收起 / 缩回
-DOCK_POLL_MS = 50            # 吸附态指针巡检间隔（ms）
-DOCK_ANIM_MS = 140           # 抽屉滑出 / 收回动画时长（ms，约 60fps，cubic ease-out）
-DOCK_ANIM_TICK_MS = 16       # 动画帧间隔（约 60fps）
-DOCK_ANIM_ALPHA = 0.78       # 起始透明度（滑入 / 滑出时 0.78 → 1.0）
-DOCK_BOUNDARY_ALPHA = 0.55   # 显示器交界处防溢出：改用透明度渐变 + 紧凑尺寸过渡
-DOCK_SLIDE_DIST = 28         # 展开完整卡片时从屏幕边缘外滑入的起始偏移（px）
-DOCK_RETRACT_DIST = 16       # 收回灵动岛 / 探头时向屏幕内侧回缩的起始偏移（px）
-PEEK_PROBE_THICK = 10        # 半隐藏探头沿边露出的极窄厚度（px）
-PEEK_PROBE_ALPHA = 0.75      # 半隐藏探头整体透明度（0.72~0.78）
-DOCK_MODE_ISLAND = "island"  # 展示模式：常驻灵动岛
-DOCK_MODE_PROBE = "probe"    # 展示模式：自动半隐藏探头
-DOCK_DISPLAY_MODES = (DOCK_MODE_ISLAND, DOCK_MODE_PROBE)
-MAGNET_BAND_THICK = 7        # 磁吸提示光带总厚度（核心 3px + 两侧柔和过渡）
+RESIZE_EDGE = 6
+RESIZE_CORNER = 14
+MAGNET_BAND_THICK = 7
 MAGNET_BAND_COLORS = ("#123a30", "#27a383", "#49f5c6", "#49f5c6", "#49f5c6",
-                      "#27a383", "#123a30")  # 由外到内的亮青绿柔光渐变
-
-# ---------------- 界面材质：经典哑光 / 液态玻璃（Liquid Glass） ----------------
-MATERIAL_MATTE = "matte"      # 经典哑光（原视觉，一键无损还原）
-MATERIAL_LIQUID = "liquid"    # 液态玻璃（Win32 DWM Acrylic 实时虚化 + Pillow 光学层）
-MATERIAL_MODES = (MATERIAL_MATTE, MATERIAL_LIQUID)
-MATERIAL_DEFAULT = MATERIAL_LIQUID   # 默认启用液态玻璃，便于直接体验
-GLASS_APPEARANCE_VERSION = 2  # 外观参数版本：v2 起旧默认 82% 一次性迁移为新默认 93%
-GLASS_OPACITY_MIN = 75        # 玻璃通透度下限（%）
-GLASS_OPACITY_MAX = 98        # 玻璃通透度上限（%）
-GLASS_OPACITY_DEFAULT = 93    # 默认约 93% 不透明（92%~95%），确保前景高亮锐利
-GLASS_TINT_RGB = (0x08, 0x0B, 0x10)  # #080b10 极深纯黑蓝 Acrylic tint
-GLASS_PANEL_RADIUS = 8        # 主面板外缘圆角（配合 Win11 DWM ROUND 裁切）
-GLASS_SHEEN_MAX_ALPHA = 0.0   # 去雾：彻底移除顶部大面积灰白曲面遮罩（≤1.5% 或直接为 0）
-GLASS_DRAG_ALPHA = 0.92       # 拖拽 / 缩放 / 动画期间临时关闭 Acrylic 时的平滑半透明
-GLASS_CARD_HIGHLIGHT_ALPHA = 0.14  # 黑曜石悬浮卡片顶部 1px 极克制冷白反光线
-GLASS_CARD_BG = "#111620"     # 液态玻璃内部卡片深色底（黑曜石深底，非灰蓝 slate）
-GLASS_CARD_OFFLINE_BG = "#0b0f16"  # offline 静默胶囊 / 卡片：更暗一档，保持低存在感
-GLASS_CARD_HOVER = "#151d2a"  # 内部卡片悬停态（仅略亮于 #111620）
-GLASS_CARD_BORDER = "#1b2532" # 卡片内部边框压暗收细
-GLASS_CARD_BORDER_HOVER = "#283548"
-GLASS_RIM_WIDTH = 1.0         # 外圈切面高光棱线：1px 锐利冷白
-PEEK_TOP_H = 36                      # 顶部横向灵动岛高度
-PEEK_TOP_MIN_W = 560                 # 顶部灵动岛内容自适应宽度下限
-PEEK_TOP_MAX_W = 640                 # 常规条目数下的紧凑参考宽度（订阅增多时宽度继续自适应加宽）
-PEEK_TOP_PAD_X = 10                  # 顶部灵动岛左侧内边距
-PEEK_TOP_PAD_RIGHT = 8               # 顶部灵动岛右侧内边距
-PEEK_TOP_CAP_GAP = 4                 # 6 个状态胶囊间距
-PEEK_TOP_RING_SIZE = 18              # 胶囊内嵌迷你 OLED 圆环视觉直径（16~18px）
-PEEK_TOP_RING_CENTER_DX = 15         # 环心距胶囊左边（含柔光留白）
-PEEK_TOP_RING_TEXT_DX = 30           # 环卡文字起点距胶囊左边
-PEEK_TOP_RING_RIGHT_PAD = 7          # 环卡文字右侧留白
-PEEK_TOP_SEP_MARGIN = 8              # 尾段左侧细竖线两侧留白
-PEEK_TOP_TOKEN_GAP = 3               # Token 与百分比之间间距
-PEEK_TOP_DIV_GAP = 5                 # Token 尾段 / 订阅条目与细竖线两侧间距
-PEEK_TOP_ENTRY_GAP = 4               # 各 deadline 订阅条目并排间距
-PEEK_TOP_TOKEN_MAX = "100%"          # Token 比例预留最大宽度，避免数值变化引起宽度跳动
-PEEK_TOP_DAY_MAX = "999d"            # 订阅剩余天数预留最大宽度（避免每日变化导致顶边宽度跳动）
-PEEK_TOP_SUB_DOT_R = 2.6             # 顶边 / 侧边订阅彩色圆点半径
-PEEK_TOP_SUB_TEXT_DX = 8             # 订阅天数文字起点距条目左边
-PEEK_SUB_TEXT_GAP = 4                # 侧边订阅圆点与天数文字间距
-PEEK_SIDE_W = 62                     # 左 / 右侧纵向 HUD 宽度（约 58~64px）
-PEEK_SIDE_CARD_W = 48                # 侧边环卡 / 小胶囊宽度
-PEEK_SIDE_CARD_H = 46                # 侧边环卡高度（22px 迷你环 + 极小号短名）
-PEEK_SIDE_CARD_GAP = 5               # 侧边环卡间距
-PEEK_SIDE_CAP_H = 22                 # 侧边小胶囊高度
-PEEK_SIDE_CAP_GAP = 4                # 侧边小胶囊间距
-PEEK_SIDE_PAD_TOP = 8                # 侧边 HUD 顶部留白
-PEEK_SIDE_SECTION_GAP = 8            # 分区横线上下留白
-PEEK_SIDE_RING_SIZE = 22             # 侧边环卡迷你 OLED 圆环视觉直径
-PEEK_SIDE_TOKEN_BAR_W = 36           # 侧边底部 Token 微光条宽度
-PEEK_SIDE_TOKEN_BAR_H = 2            # 侧边 / 顶部微光条高度
-PEEK_RADIUS = 12                     # 预览条向内侧柔和圆角（贴屏侧直角齐平）
-PEEK_BG = "#0d1117"                  # 预览条深色暗黑底
-PEEK_BORDER = "#35465b"              # 预览条细亮边
-PEEK_DIVIDER = "#273242"             # 预览条内部分隔线
-MINI_RING_PAD = 6                    # 迷你 OLED 圆环四周柔光留白（1× px）
-MINI_RING_EMPTY_TRACK = "#3b4655"    # 无数据 / 获取失败时的暗灰空底轨
-PEEK_RING_TOOLS = ("Codex", "ZCode", "Antigravity")       # 顶部胶囊顺序（与主界面状态栏一致）
-PEEK_SIDE_RING_TOOLS = ("Codex", "Antigravity", "ZCode")  # 侧边上段环卡顺序（与主界面三列一致）
-PEEK_LED_TOOLS = ("DSH", "Gemini", "TRAE")                # 另外 3 个原味 LED 胶囊
+                      "#27a383", "#123a30")
+PEEK_TOP_PAD_X = 10
+PEEK_TOP_PAD_RIGHT = 8
+PEEK_TOP_CAP_GAP = 4
+PEEK_TOP_RING_SIZE = 18
+PEEK_TOP_RING_CENTER_DX = 15
+PEEK_TOP_RING_TEXT_DX = 30
+PEEK_TOP_RING_RIGHT_PAD = 7
+PEEK_TOP_SEP_MARGIN = 8
+PEEK_TOP_TOKEN_GAP = 3
+PEEK_TOP_DIV_GAP = 5
+PEEK_TOP_ENTRY_GAP = 4
+PEEK_TOP_TOKEN_MAX = "100%"
+PEEK_TOP_DAY_MAX = "999d"
+PEEK_TOP_SUB_DOT_R = 2.6
+PEEK_TOP_SUB_TEXT_DX = 8
+PEEK_SUB_TEXT_GAP = 4
+PEEK_SIDE_CARD_W = 48
+PEEK_SIDE_CARD_H = 46
+PEEK_SIDE_CARD_GAP = 5
+PEEK_SIDE_CAP_H = 22
+PEEK_SIDE_CAP_GAP = 4
+PEEK_SIDE_PAD_TOP = 8
+PEEK_SIDE_SECTION_GAP = 8
+PEEK_SIDE_RING_SIZE = 22
+PEEK_SIDE_TOKEN_BAR_W = 36
+PEEK_SIDE_TOKEN_BAR_H = 2
+PEEK_BG = "#0d1117"
+PEEK_BORDER = "#35465b"
+PEEK_DIVIDER = "#273242"
+MINI_RING_PAD = 6
+MINI_RING_EMPTY_TRACK = "#3b4655"
+PEEK_RING_TOOLS = ("Codex", "ZCode", "Antigravity")
+PEEK_SIDE_RING_TOOLS = ("Codex", "Antigravity", "ZCode")
+PEEK_LED_TOOLS = ("DSH", "Gemini", "TRAE", "Claude")
 PEEK_SHORT_NAMES = {"Codex": "Codex", "ZCode": "ZCode", "Antigravity": "Anti",
-                    "DSH": "DSH", "Gemini": "Gem", "TRAE": "TRAE"}
+                    "DSH": "DSH", "Gemini": "Gem", "TRAE": "TRAE", "Claude": "Clau"}
 
-HEADER_H = 42
-BODY_H = 540           # 兼容保留（窗口高度改由 window.height + 响应式布局控制）
+BODY_H = 540
 CARD_H = 66
 GAP = 8
 PAD_X = 12
-SUB_ROW_H = 40      # 横向大卡片内每条额度的行高（两行文字 + 细进度条）
-GROUP_HEAD_H = 28   # 横向大卡片标题区高度
+SUB_ROW_H = 40
+GROUP_HEAD_H = 28
 GROUP_PAD = 6
-ACTIVITY_H = 24         # 顶部活跃状态胶囊高度（三态统一）
-ACTIVITY_RADIUS = 8     # 顶部三态胶囊统一圆角半径（柔和圆角矩形，offline / idle / working 完全一致）
-ACTIVITY_GAP = 4        # 胶囊间距（小号 8.5pt 工具名 + 舒适内边距下 476 默认宽度仍保持 6 个单行）
-ACTIVITY_DOT_X = 12     # 圆点中心距胶囊左边（LED 24px 光晕完整落在胶囊内）
-ACTIVITY_TEXT_X = 20    # 工具名起点距胶囊左边（距圆点右缘 5px）
-ACTIVITY_W_PAD = 30     # 胶囊宽度固定附加量 = ACTIVITY_TEXT_X(20) + 右边留白(10)，三态恒定不跳动
+ACTIVITY_H = 24
+ACTIVITY_RADIUS = 8
+ACTIVITY_GAP = 4
+ACTIVITY_DOT_X = 12
+ACTIVITY_TEXT_X = 20
+ACTIVITY_W_PAD = 30
 
-# 底部统一条形区（Token Plan + 订阅到期）：单行文字 + 1~3 行等比例时间条（1 行 = 30 天）
 BAR_ROW_GAP = 5
-BAR_TEXT_CY = 13      # 文字行中心距行顶
-BAR_BARS_TOP = 23     # 条形区距行顶
+BAR_TEXT_CY = 13
+BAR_BARS_TOP = 23
 BAR_BOTTOM_PAD = 7
 
-# 第二层：三大主力（Codex / Antigravity / ZCode）三列等宽双同心环卡片（列宽随窗口自适应）
-RING_ORDER = ("Codex", "Antigravity", "ZCode")
 RING_COL_GAP = 10
 RING_CARD_H = 138
-# 双同心环几何（基准画布 76px）：线宽与环间距均以 1× 输出像素为基准随环径等比缩放，并夹取上下限
-RING_OUTER_R = 35.0    # 外环外缘基准半径（5h 窗口；基准外径 70px）
-RING_OUTER_W = 4.58    # 外环基准线宽（默认卡片 scale≈1.42~1.51 时实际约 6.5~6.9px，与底栏 7px 细条统一）
+RING_OUTER_R = 35.0
+RING_OUTER_W = 4.58
 RING_OUTER_W_MIN, RING_OUTER_W_MAX = 5.4, 7.0
-RING_INNER_W = 3.56    # 内环基准线宽（默认卡片实际约 5.1~5.4px，略细于外环强化层级）
+RING_INNER_W = 3.56
 RING_INNER_W_MIN, RING_INNER_W_MAX = 4.2, 5.5
-RING_GAP = 5.15        # 外/内环净间距基准（默认卡片实际约 7.3~7.8px，避免两圈光晕互糊）
+RING_GAP = 5.15
 RING_GAP_MIN, RING_GAP_MAX = 6.2, 8.0
-RING_GLOW_BLUR_FACTOR = 0.82   # 细环适配：高斯模糊半径较原参数收紧约 18%
-RING_IMG_SIZE = 76     # Pillow 图像基准画布（外环外缘 70 + 透明留白）
-RING_SS = 4            # Pillow 4× 超采样
+RING_GLOW_BLUR_FACTOR = 0.82
+RING_IMG_SIZE = 76
+RING_SS = 4
 RING_PHOTO_CACHE_MAX = 48
-RING_CY = 62           # 兼容旧基准（响应式布局下圆心按卡片高度动态计算）
-RING_LINE1_Y = 111     # 兼容旧基准（第一行 5h 倒计时）
-RING_LINE2_Y = 125     # 兼容旧基准（第二行 周/月 倒计时）
-
-UNITS = ["小时", "天", "周", "月"]
-UNIT_HOURS = {"小时": 1, "天": 24, "周": 168}
-PALETTE = ["#58a6ff", "#10a37f", "#a371f7", "#ec6cb9",
-           "#f0883e", "#e3b341", "#3fb950", "#f85149"]
-
-
-# ---------------- 时间工具 ----------------
-def parse_dt(s):
-    """解析用户输入的时间，失败返回 None。"""
-    if not s:
-        return None
-    s = str(s).strip().replace("/", "-").replace("T", " ")
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
-        try:
-            return datetime.strptime(s, fmt)
-        except ValueError:
-            pass
-    return None
-
-
-def add_months(dt, n):
-    """按自然月偏移，自动处理月末。"""
-    n = int(n)
-    y = dt.year + (dt.month - 1 + n) // 12
-    m = (dt.month - 1 + n) % 12 + 1
-    d = min(dt.day, calendar.monthrange(y, m)[1])
-    return dt.replace(year=y, month=m, day=d)
-
-
-def cycle_value(item):
-    try:
-        return float(item.get("cycle_value", 1))
-    except (TypeError, ValueError):
-        return None
-
-
-def next_reset(item, now):
-    """计算周期型条目的下一次重置时刻。anchor 为已知的一次重置时刻。"""
-    anchor = parse_dt(item.get("anchor"))
-    v = cycle_value(item)
-    if anchor is None or v is None or v <= 0:
-        return None
-    unit = item.get("cycle_unit", "天")
-    if unit == "月":
-        if now < anchor:
-            return anchor
-        months = (now.year - anchor.year) * 12 + (now.month - anchor.month)
-        cur = add_months(anchor, months)
-        # 按 v 个月为步长，向前推进
-        step = max(1, int(v))
-        while cur <= now:
-            months += step
-            cur = add_months(anchor, months)
-        return cur
-    if unit not in UNIT_HOURS:
-        return None
-    need = v * UNIT_HOURS[unit] * 3600
-    if now <= anchor:
-        return anchor
-    elapsed = (now - anchor).total_seconds()
-    n = math.floor(elapsed / need) + 1
-    return anchor + timedelta(seconds=n * need)
-
-
-def prev_reset(item, nxt):
-    """已知下一次重置时刻，倒推出对应周期的起点。"""
-    unit = item.get("cycle_unit", "天")
-    v = cycle_value(item) or 1
-    if unit == "月":
-        return add_months(nxt, -max(1, int(v)))
-    return nxt - timedelta(seconds=v * UNIT_HOURS.get(unit, 24) * 3600)
-
-
-def item_status(item, now):
-    """返回 {remaining(秒), ratio(0~1 剩余比例), next, label} ；配置无效返回 None。"""
-    if item.get("type") == "deadline":
-        due = parse_dt(item.get("due"))
-        if due is None:
-            return None
-        start = parse_dt(item.get("start"))
-        if start is None or start >= due:
-            start = due - timedelta(days=30)
-        total = (due - start).total_seconds()
-        rem = (due - now).total_seconds()
-        nxt = due
-        label = "%s 到期" % fmt_day(due)
-    else:
-        nxt = next_reset(item, now)
-        if nxt is None:
-            return None
-        start = prev_reset(item, nxt)
-        total = (nxt - start).total_seconds()
-        rem = (nxt - now).total_seconds()
-        label = "%s 重置" % fmt_day(nxt)
-    ratio = 0.0 if total <= 0 else max(0.0, min(1.0, rem / total))
-    return {"remaining": max(0.0, rem), "ratio": ratio, "next": nxt, "label": label}
-
-
-def fmt_day(dt):
-    now = datetime.now()
-    if dt.year != now.year:
-        return dt.strftime("%Y-%m-%d %H:%M")
-    return dt.strftime("%m-%d %H:%M")
-
-
-def parse_reset(ts):
-    """把秒 / 毫秒时间戳转成 datetime，失败返回 None。"""
-    if not isinstance(ts, (int, float)) or ts <= 0:
-        return None
-    if ts > 1e11:
-        ts /= 1000.0
-    try:
-        return datetime.fromtimestamp(ts)
-    except (OverflowError, OSError, ValueError):
-        return None
-
-
-def fmt_remaining(sec):
-    if sec <= 0:
-        return "已到期"
-    sec = int(sec)
-    if sec >= 86400:
-        d, rest = divmod(sec, 86400)
-        h, rest = divmod(rest, 3600)
-        m = rest // 60
-        return "%d天 %02d:%02d" % (d, h, m)
-    h, rest = divmod(sec, 3600)
-    m, s = divmod(rest, 60)
-    return "%02d:%02d:%02d" % (h, m, s)
-
-
-def status_color(ratio, remaining=None):
-    """额度健康度图形配色：剩余 ≤10% 或已到期红色，≤30% 黄色，其余绿色。"""
-    if ratio is None:
-        return TEXT_DIM
-    if remaining is not None and remaining <= 0:
-        return RED
-    if ratio <= 0.10:
-        return RED
-    if ratio <= 0.30:
-        return YELLOW
-    return GREEN
-
-
-def status_text_color(ratio, remaining=None):
-    """额度健康度文字配色（比图形色再提亮一档）：绿 / 黄 / 红。"""
-    if ratio is None:
-        return TEXT_DIM
-    if remaining is not None and remaining <= 0:
-        return RED_TEXT
-    if ratio <= 0.10:
-        return RED_TEXT
-    if ratio <= 0.30:
-        return YELLOW_TEXT
-    return GREEN_TEXT
-
-
-BEIJING_TZ = timezone(timedelta(hours=8))
-
-
-def to_beijing(dt=None):
-    """把时间转换为北京时间（UTC+8）；naive 时间按系统本地时间理解，不依赖系统时区显示。"""
-    if dt is None:
-        return datetime.now(BEIJING_TZ)
-    if dt.tzinfo is None:
-        return dt.astimezone(BEIJING_TZ)
-    return dt.astimezone(BEIJING_TZ)
-
-
-def deepseek_peak_state(now=None):
-    """DeepSeek 官方 API 峰谷价（北京时间 UTC+8）。
-
-    工作日（周一至周五）09:00–12:00、14:00–18:00 为高峰期（2× 价格），
-    其余时段及周末全天为低谷期（5 折）。
-    返回 (是否高峰, 胶囊角标文字, 角标颜色, 悬停完整说明与下一切换时刻)。
-    """
-    bj = to_beijing(now)
-    wd, hm = bj.weekday(), bj.hour * 60 + bj.minute
-    if wd >= 5:
-        return (False, "5折", BADGE_GREEN, "DeepSeek 周末全天 5 折")
-    if 9 * 60 <= hm < 12 * 60:
-        return (True, "高峰", RED, "DeepSeek 高峰 2× · 12:00 结束")
-    if 14 * 60 <= hm < 18 * 60:
-        return (True, "高峰", RED, "DeepSeek 高峰 2× · 18:00 结束")
-    if hm < 9 * 60:
-        return (False, "5折", BADGE_GREEN, "DeepSeek 低谷 5 折 · 09:00 进入高峰")
-    if hm < 14 * 60:
-        return (False, "5折", BADGE_GREEN, "DeepSeek 低谷 5 折 · 14:00 进入高峰")
-    # 工作日 18:00 之后：下一个高峰在下一个工作日 09:00
-    if wd == 4:  # 周五
-        tip = "DeepSeek 低谷 5 折 · 下周一 09:00 进入高峰"
-    else:
-        tip = "DeepSeek 低谷 5 折 · 明天 09:00 进入高峰"
-    return (False, "5折", BADGE_GREEN, tip)
-
-
-def days_bar_color(remaining):
-    """底部统一条形图按“绝对剩余天数”分档着色（不再按比例）。
-
-    >7 天：清透亮青蓝 SAFE_BAR；≤7 天：黄；≤3 天：橙；≤1 天或已到期：红。
-    """
-    if remaining is None:
-        return TEXT_DIM
-    days = remaining / 86400.0
-    if remaining <= 0 or days <= 1:
-        return RED
-    if days <= 3:
-        return ORANGE
-    if days <= 7:
-        return YELLOW
-    return SAFE_BAR
-
-
-def days_text_color(remaining):
-    """底部条形图右侧剩余天数文字配色：安全档 SAFE_TEXT，预警档用更亮的文字色。"""
-    if remaining is None:
-        return TEXT_DIM
-    days = remaining / 86400.0
-    if remaining <= 0 or days <= 1:
-        return RED_TEXT
-    if days <= 3:
-        return ORANGE_TEXT
-    if days <= 7:
-        return YELLOW_TEXT
-    return SAFE_TEXT
-
-
-def bar_rows_for(remaining):
-    """等比例时间条：1 行 = 30 天，最多 3 行；返回每行填充比例（0~1）。
-
-    0 < d ≤ 30 → 1 行；30 < d ≤ 60 → 2 行；d > 60 → 3 行（第 3 行最多 30 天，超出按满条）；
-    已到期（d ≤ 0）或无重置时间 → 1 行空底轨。
-    """
-    if remaining is None:
-        return [0.0]
-    d = remaining / 86400.0
-    if d <= 0:
-        return [0.0]
-    if d <= 30:
-        return [min(1.0, d / 30.0)]
-    if d <= 60:
-        return [1.0, min(1.0, (d - 30) / 30.0)]
-    return [1.0, 1.0, min(1.0, (d - 60) / 30.0)]
-
-
-def bar_row_metrics(count):
-    """按行数返回 (每行高度, 行间距)：1 行 7px；2 行 5px / 间距 2px；3 行 3px / 间距 2px。"""
-    if count <= 1:
-        return 7, 0
-    if count == 2:
-        return 5, 2
-    return 3, 2
-
+RING_CY = 62
+RING_LINE1_Y = 111
+RING_LINE2_Y = 125
 
 # ---------------- 双同心环绘制（Pillow 可选） ----------------
-RING_GLOW_PAD = 10       # 柔光晕在圆环画布四周预留的 1× 像素（不改变圆环视觉直径）
-
-
-def _hex_rgb(color_hex):
-    """#rrggbb → (r, g, b)。"""
-    h = str(color_hex).lstrip("#")
-    if len(h) == 3:
-        h = "".join(ch * 2 for ch in h)
-    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-
-
-def lerp_color(c1, c2, t):
-    """两色线性插值，t∈[0,1]，返回 #rrggbb。"""
-    t = max(0.0, min(1.0, t))
-    r1, g1, b1 = _hex_rgb(c1)
-    r2, g2, b2 = _hex_rgb(c2)
-    return "#%02x%02x%02x" % (
-        int(round(r1 + (r2 - r1) * t)),
-        int(round(g1 + (g2 - g1) * t)),
-        int(round(b1 + (b2 - b1) * t)),
-    )
-
-
-def _mix_white(color_hex, t=0.25):
-    """把颜色向白色混合 t 比例，返回 (r, g, b) 元组。"""
-    r, g, b = _hex_rgb(color_hex)
-    t = max(0.0, min(1.0, t))
-    return (int(round(r + (255 - r) * t)),
-            int(round(g + (255 - g) * t)),
-            int(round(b + (255 - b) * t)))
-
-
-def dim_brightness(color_hex, factor=0.88):
-    """按比例压低 RGB 亮度，返回 #rrggbb（用于环心下方百分比文字柔化主次）。"""
-    r, g, b = _hex_rgb(color_hex)
-    factor = max(0.0, min(1.0, factor))
-    return "#%02x%02x%02x" % (
-        int(round(r * factor)),
-        int(round(g * factor)),
-        int(round(b * factor)),
-    )
+RING_GLOW_PAD = 10
 
 
 def ring_geometry(base_size=RING_IMG_SIZE):
@@ -850,58 +520,17 @@ def draw_mini_ring_pil(ratio, size=20, working=False):
     return img.resize((out_size, out_size), Image.LANCZOS)
 
 
-def _peek_shape_points(w, h, edge, r=PEEK_RADIUS, steps=10):
-    """预览条面板轮廓点（顺时针）：贴屏侧两角直角齐平，向内侧两角为半径 r 的圆角。"""
-    w = float(w)
-    h = float(h)
-    r = max(0.0, min(float(r), w / 2.0, h / 2.0))
-    tl = edge == "right"      # 贴右屏：内侧在左
-    tr = edge == "left"       # 贴左屏：内侧在右
-    br = edge in ("left", "top")
-    bl = edge in ("right", "top")
-    pts = []
-
-    def arc(cx, cy, a0, a1):
-        for i in range(steps + 1):
-            a = math.radians(a0 + (a1 - a0) * i / float(steps))
-            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
-
-    pts.append((r, 0.0) if tl else (0.0, 0.0))          # 顶边起点
-    if tr:
-        arc(w - r, r, 270, 360)
-    else:
-        pts.append((w, 0.0))
-    if br:
-        arc(w - r, h - r, 0, 90)
-    else:
-        pts.append((w, h))
-    if bl:
-        arc(r, h - r, 90, 180)
-    else:
-        pts.append((0.0, h))
-    if tl:
-        arc(r, r, 180, 270)
-    else:
-        pts.append((0.0, 0.0))
-    return pts
+# ---------------- 实时额度 / 活跃检测 / 峰谷规则 / 数据迁入 core ----------------
+def round_rect(canvas, x1, y1, x2, y2, r, **kw):
+    """画圆角矩形（以平滑多边形近似）。"""
+    r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r,
+           x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
+           x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+    return canvas.create_polygon(pts, smooth=True, **kw)
 
 
-def _rounded_rect_points(w, h, r, inset=0.0, steps=8):
-    """顺时针圆角矩形轮廓点（可内缩 inset），用于液态玻璃高光棱边。"""
-    x0, y0, x1, y1 = inset, inset, w - inset, h - inset
-    r = max(0.0, min(float(r), (x1 - x0) / 2.0, (y1 - y0) / 2.0))
-    pts = []
-
-    def arc(cx, cy, a0, a1):
-        for i in range(steps + 1):
-            a = math.radians(a0 + (a1 - a0) * i / float(steps))
-            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
-
-    arc(x1 - r, y0 + r, -90, 0)
-    arc(x1 - r, y1 - r, 0, 90)
-    arc(x0 + r, y1 - r, 90, 180)
-    arc(x0 + r, y0 + r, 180, 270)
-    return pts
+# ---------------- 主窗口 ----------------
 
 
 def _glass_base_colors(glass_opacity):
@@ -1072,983 +701,7 @@ def round_rect(canvas, x1, y1, x2, y2, r, **kw):
     return canvas.create_polygon(pts, smooth=True, **kw)
 
 
-# ---------------- 实时额度数据源（ZCode / 智谱 BigModel） ----------------
-BIGMODEL_API = "https://open.bigmodel.cn/api/monitor/usage/quota/limit"
-ZCODE_CONFIG = os.path.join(os.path.expanduser("~"), ".zcode", "v2", "config.json")
-LIVE_REFRESH_SEC = 300  # 实时额度刷新间隔
-CODEX_AUTH = os.path.join(os.path.expanduser("~"), ".codex", "auth.json")
-CODEX_USAGE_API = "https://chatgpt.com/backend-api/wham/usage"
-
-LIVE_SOURCES = {
-    "codex": {"label": "Codex · ChatGPT",
-              "matches": [("primary", "5 小时窗口"), ("secondary", "每周额度")]},
-    "antigravity": {"label": "Antigravity · Google",
-                    "matches": [("5h", "5 小时窗口"), ("weekly", "每周额度")]},
-    "bigmodel": {"label": "ZCode · 智谱 BigModel",
-                 "matches": [("3/5", "5 小时窗口"), ("6/1", "月度额度")]},
-    "bailian": {"label": "Token Plan · 阿里云百炼",
-                "matches": [("month", "月度额度")]},
-}
-
-BAILIAN_CLI = os.path.join(os.environ.get("APPDATA", ""), "npm", "node_modules",
-                           "bailian-cli", "dist", "bailian.mjs")
-BAILIAN_AUTH_RE = re.compile(
-    r"not authenticated|authenticated:\s*false|not logged in|unauthori[sz]ed"
-    r"|\b401\b|\"code\"\s*:\s*3\b|token[^\n]{0,30}(expired|invalid)"
-    r"|session[^\n]{0,60}expired|login required|未登录|登录态?[^\n]{0,8}(失效|过期)"
-    r"|请(重新)?登录", re.I)
-
-
-def live_source_label(source):
-    return (LIVE_SOURCES.get(source) or {}).get("label", source or "未知来源")
-
-
-def live_match_label(source, key):
-    for k, label in (LIVE_SOURCES.get(source) or {}).get("matches", []):
-        if k == key:
-            return label
-    return key or "未选择"
-
-
-def bigmodel_api_keys():
-    """从 zcode 配置中取智谱 API Key，优先指向 open.bigmodel.cn 的 provider。"""
-    try:
-        with open(ZCODE_CONFIG, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-    except (OSError, ValueError):
-        return []
-    providers = cfg.get("provider") or {}
-    preferred, others = [], []
-    for p in providers.values():
-        opts = p.get("options") or {}
-        key = (opts.get("apiKey") or "").strip()
-        if not key:
-            continue
-        base = opts.get("baseURL") or ""
-        (preferred if "bigmodel.cn" in base else others).append(key)
-    return preferred + others
-
-
-def fetch_codex_usage():
-    """用 Codex 登录令牌查询 ChatGPT 用量，返回 {"primary"/"secondary": {...}}。"""
-    try:
-        with open(CODEX_AUTH, "r", encoding="utf-8") as f:
-            auth = json.load(f)
-    except (OSError, ValueError):
-        raise RuntimeError("未找到 Codex 登录凭证")
-    tokens = auth.get("tokens") or {}
-    access = tokens.get("access_token")
-    if not access:
-        raise RuntimeError("Codex 未登录")
-    headers = {
-        "Authorization": "Bearer " + access,
-        "User-Agent": "codex-cli/0.174.0",
-        "origin": "https://chatgpt.com",
-        "referer": "https://chatgpt.com/",
-        "Accept": "application/json",
-    }
-    if tokens.get("account_id"):
-        headers["chatgpt-account-id"] = tokens["account_id"]
-    req = urllib.request.Request(CODEX_USAGE_API, headers=headers)
-    with urllib.request.urlopen(req, timeout=8) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
-    rl = payload.get("rate_limit") or {}
-    out = {}
-    for field, key in (("primary_window", "primary"),
-                       ("secondary_window", "secondary")):
-        w = rl.get(field)
-        if not isinstance(w, dict):
-            continue
-        used = w.get("used_percent")
-        if not isinstance(used, (int, float)):
-            continue
-        ratio = max(0.0, min(1.0, 1.0 - used / 100.0))
-        out[key] = {
-            "ratio": ratio,
-            "next_reset": w.get("reset_at"),
-            "detail": "剩余 %d%%" % round(ratio * 100),
-        }
-    if not out:
-        raise RuntimeError("接口未返回额度窗口")
-    return out
-
-
-def fetch_bigmodel_limits():
-    """请求智谱额度接口，返回 {"unit/number": {...}}；全部凭证失败时抛异常。"""
-    keys = bigmodel_api_keys()
-    if not keys:
-        raise RuntimeError("未找到 zcode 登录凭证")
-    last_err = None
-    for key in keys:
-        req = urllib.request.Request(BIGMODEL_API, headers={
-            "Authorization": "Bearer " + key,
-            "Accept": "application/json",
-        })
-        try:
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            last_err = exc
-            continue
-        except Exception as exc:
-            last_err = exc
-            continue
-        data = payload.get("data") or {}
-        limits = data.get("limits") or []
-        if not limits:
-            last_err = RuntimeError("接口未返回额度数据")
-            continue
-        out = {}
-        for it in limits:
-            total = it.get("usage")
-            rem = it.get("remaining")
-            used = it.get("currentValue")
-            if rem is None and isinstance(total, (int, float)) \
-                    and isinstance(used, (int, float)):
-                rem = total - used
-            if not isinstance(total, (int, float)) or total <= 0 \
-                    or not isinstance(rem, (int, float)):
-                continue
-            ms = it.get("nextResetTime")
-            out["%s/%s" % (it.get("unit"), it.get("number"))] = {
-                "ratio": max(0.0, min(1.0, rem / total)),
-                "next_reset": (ms / 1000.0) if isinstance(ms, (int, float)) and ms > 0 else None,
-                "detail": "%d / %d" % (int(rem), int(total)),
-            }
-        if not out:
-            last_err = RuntimeError("额度数据不完整")
-            continue
-        return out
-    raise RuntimeError("额度接口请求失败" if last_err is None else str(last_err)[:80])
-
-
-def find_node_executable():
-    """优先从 PATH 查找 node，其次从环境变量推断常见安装目录（不写死盘符路径）。"""
-    p = shutil.which("node")
-    if p:
-        return p
-    candidates = []
-    for env_key in ("ProgramFiles", "ProgramFiles(x86)"):
-        base = os.environ.get(env_key)
-        if base:
-            candidates.append(os.path.join(base, "nodejs", "node.exe"))
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        candidates.append(os.path.join(local, "Programs", "nodejs", "node.exe"))
-    for cand in candidates:
-        if os.path.exists(cand):
-            return cand
-    return None
-
-
-def fetch_bailian_usage():
-    """调用百炼 CLI 查询 Token Plan 配额，返回 {"month": {...}}。"""
-    if not os.path.exists(BAILIAN_CLI):
-        raise RuntimeError("未找到 bailian-cli")
-    node = find_node_executable()
-    if not node:
-        raise RuntimeError("未找到 node")
-    flags = 0x08000000 if os.name == "nt" else 0  # 隐藏控制台窗口
-    try:
-        proc = subprocess.run(
-            [node, BAILIAN_CLI, "usage", "token-plan", "--output", "json"],
-            capture_output=True, text=True, timeout=30, creationflags=flags)
-    except subprocess.TimeoutExpired:
-        raise RuntimeError("bl 命令超时")
-    except OSError as exc:
-        raise RuntimeError("bl 命令失败：%s" % exc)
-
-    text = proc.stdout or ""
-    start, end = text.find("{"), text.rfind("}")
-    body = None
-    if 0 <= start < end:
-        try:
-            body = json.loads(text[start:end + 1])
-        except ValueError:
-            body = None
-    if isinstance(body, dict) and isinstance(body.get("per1MonthPercentage"), (int, float)):
-        if body.get("hasQuotaData") is False:
-            raise RuntimeError("Token Plan 暂无额度数据")
-        used = float(body["per1MonthPercentage"])
-        ratio = max(0.0, min(1.0, 1.0 - used))
-        ms = body.get("per1MonthResetTime")
-        return {"month": {
-            "ratio": ratio,
-            "next_reset": (ms / 1000.0) if isinstance(ms, (int, float)) and ms > 0 else None,
-            "detail": "剩余 %d%%" % round(ratio * 100),
-        }}
-    combined = "%s\n%s" % (proc.stdout or "", proc.stderr or "")
-    if BAILIAN_AUTH_RE.search(combined):
-        raise RuntimeError("AUTH:登录已过期")
-    raise RuntimeError("bl 输出无法解析")
-
-
-AGY_DAEMON_DIR = os.path.join(HOME_DIR, ".gemini", "antigravity", "daemon")
-AGY_QUOTA_RPC = "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary"
-
-
-def fetch_antigravity_usage():
-    """通过 Antigravity 本地 language_server 读取 Gemini Models 的 5 小时 / 周额度。
-
-    本机实测：Antigravity 运行时会在 ~/.gemini/antigravity/daemon/hub_<port>.json
-    写入本地 httpPort 与 csrfToken；向
-      http://127.0.0.1:<port>/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary
-    发送 POST {}（带 x-codeium-csrf-token）返回 groups[].buckets[]，其中
-    Gemini Models 组包含：
-      - window == "5h"      → 5 小时窗口剩余比例 + resetTime（UTC）
-      - window == "weekly"  → 每周额度剩余比例 + resetTime（UTC）
-    返回 {"5h": {...}, "weekly": {...}}；Antigravity 未运行或接口无数据时抛异常。
-    """
-    try:
-        names = [n for n in os.listdir(AGY_DAEMON_DIR)
-                 if n.startswith("hub_") and n.endswith(".json")]
-    except OSError:
-        names = []
-    hubs = sorted((os.path.join(AGY_DAEMON_DIR, n) for n in names),
-                  key=lambda p: os.path.getmtime(p), reverse=True)[:5]
-    last_err = None
-    for hub in hubs:
-        try:
-            with open(hub, "r", encoding="utf-8") as f:
-                info = json.load(f)
-            port = int(info.get("httpPort") or 0)
-            token = info.get("csrfToken") or ""
-            if port <= 0 or not token:
-                continue
-            req = urllib.request.Request(
-                "http://127.0.0.1:%d%s" % (port, AGY_QUOTA_RPC),
-                data=b"{}",
-                headers={"Content-Type": "application/json",
-                         "x-codeium-csrf-token": token})
-            with urllib.request.urlopen(req, timeout=4) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-        except Exception as exc:
-            last_err = exc
-            continue
-        groups = (payload.get("response") or {}).get("groups") or []
-        group = None
-        for g in groups:
-            if "gemini" in (g.get("displayName") or "").lower():
-                group = g
-                break
-        if group is None and groups:
-            group = groups[0]
-        out = {}
-        for b in (group or {}).get("buckets") or []:
-            bid = (b.get("bucketId") or "").lower()
-            win = (b.get("window") or "").lower()
-            if win == "5h" or "5h" in bid:
-                key = "5h"
-            elif win == "weekly" or "week" in win or "weekly" in bid:
-                key = "weekly"
-            else:
-                continue
-            frac = b.get("remainingFraction")
-            if not isinstance(frac, (int, float)):
-                continue
-            ratio = max(0.0, min(1.0, float(frac)))
-            out[key] = {
-                "ratio": ratio,
-                "next_reset": _parse_utc_timestamp(b.get("resetTime")),
-                "detail": "剩余 %d%%" % round(ratio * 100),
-            }
-        if out:
-            return out
-        last_err = RuntimeError("Antigravity 未返回额度窗口")
-    if last_err is not None and not isinstance(last_err, RuntimeError):
-        raise RuntimeError("Antigravity 未运行或本地服务未就绪")
-    raise RuntimeError(str(last_err)[:80] if last_err else "Antigravity 未运行或本地服务未就绪")
-
-
-LIVE_FETCHERS = {"codex": fetch_codex_usage, "antigravity": fetch_antigravity_usage,
-                 "bigmodel": fetch_bigmodel_limits, "bailian": fetch_bailian_usage}
-
-_TRANSIENT_HINTS = ("urlopen error", "ssl", "eof", "timed out", "timeout",
-                    "connection", "remote end closed", "429", "500", "502",
-                    "503", "504")
-
-
-def is_transient_error(msg):
-    """网络类临时错误可重试；登录失效（AUTH:）等配置问题不重试。"""
-    if not msg or msg.startswith("AUTH:"):
-        return False
-    if "超时" in msg:
-        return True
-    low = msg.lower()
-    return any(k in low for k in _TRANSIENT_HINTS)
-
-
-# ---------------- 实时活跃状态探测 ----------------
-# 6 个软件各自的工作状态依据（全部只做 stat / 读日志尾部，不做阻塞网络请求）：
-#   Codex       ~/.codex/sessions/**/*.jsonl 写入（含恢复的旧日期会话）
-#   ZCode       ~/.zcode/cli/log/zcode-YYYY-MM-DD.jsonl 里最近一条非心跳事件
-#   Antigravity ~/.gemini/antigravity/brain/*/.system_generated/messages/* 写入
-#   DSH         ~/.dsh 会话投影缓存 / 会话归档 / .dshw-turn.json 写入
-#   Gemini      %LOCALAPPDATA%/Google/Gemini/logs/gemini.log 的 turn_lifecycle 状态
-#   TRAE        %APPDATA%/Trae CN/ModularData/ai-agent/database.db(-wal) 写入
-ACTIVITY_NAMES = ["Codex", "ZCode", "Antigravity", "DSH", "Gemini", "TRAE"]
-ACTIVITY_WINDOW_SEC = 90        # 最近一次活动写入距今 ≤ 90 秒视为“工作中”
-ACTIVITY_CACHE_SEC = 2.5        # 后台探针刷新间隔（每 2–3 秒检查一次；主线程只读缓存）
-ACTIVITY_STATES = ("offline", "idle", "working")
-ACTIVITY_TAIL_BYTES = 128 * 1024
-
-# 状态栏三态检测的默认进程名 / 窗口标题关键词（可在 ⚙ 设置 → 状态栏设置中修改或清空）
-ACTIVITY_DEFAULT_RULES = {
-    "Codex": {"process_names": "Codex.exe", "window_keywords": "codex"},
-    "ZCode": {"process_names": "ZCode.exe", "window_keywords": "zcode, 智谱"},
-    "Antigravity": {"process_names": "Antigravity.exe", "window_keywords": "antigravity"},
-    "DSH": {"process_names": "DeepSeek Harness.exe, dsh.exe",
-            "window_keywords": "deepseek harness, dsh"},
-    "Gemini": {"process_names": "Gemini.exe", "window_keywords": "gemini"},
-    "TRAE": {"process_names": "Trae CN.exe, Trae.exe, TRAE SOLO.exe",
-             "window_keywords": "trae"},
-}
-GEMINI_ACTIVE_MAX_AGE = 30 * 60  # Gemini 残留 start 状态的最长有效期，避免崩溃后一直显示工作中
-
-ZCODE_ACTIVE_EVENT_PREFIXES = ("turn.", "model.", "tool.", "ttft.", "session.event")
-GEMINI_LOG = os.path.join(LOCALAPPDATA_DIR, "Google", "Gemini", "logs", "gemini.log")
-GEMINI_TURN_RE = re.compile(r"\[turn_lifecycle\].*phase and clientTools:\s*(start|complete)\b")
-LOG_TS_RE = re.compile(r"^\[([0-9T:.\-]+Z?)\]")
-TRAE_AGENT_DB_ROOTS = [os.path.join(APPDATA_DIR, name, "ModularData", "ai-agent")
-                       for name in ("Trae CN", "TRAE SOLO CN", "TRAE SOLO")]
-
-
-def _activity_result(newest_mtime, now, basis):
-    """按“最近一次写入距今是否 ≤ ACTIVITY_WINDOW_SEC”生成探针结果。"""
-    if not newest_mtime:
-        return {"active": False, "age": None, "basis": basis}
-    age = max(0.0, now - newest_mtime)
-    return {"active": age <= ACTIVITY_WINDOW_SEC, "age": age, "basis": basis}
-
-
-def _parse_utc_timestamp(ts):
-    """把日志中的 ISO-8601 UTC 时间（如 2026-12-20T10:04:09.598Z）转成 Unix 秒。"""
-    if not isinstance(ts, str) or not ts:
-        return None
-    s = ts.strip()
-    if s.endswith("Z"):
-        s = s[:-1] + "+00:00"
-    try:
-        dt = datetime.fromisoformat(s)
-    except ValueError:
-        return None
-    if dt.tzinfo is None:
-        return None
-    return dt.timestamp()
-
-
-def _tail_lines(path, max_bytes=ACTIVITY_TAIL_BYTES):
-    """只读文件尾部若干 KB 并解码成行；首行可能被截断时丢弃。"""
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            f.seek(max(0, size - max_bytes))
-            data = f.read()
-    except OSError:
-        return []
-    lines = data.decode("utf-8", "replace").splitlines()
-    if size > max_bytes and lines:
-        lines = lines[1:]
-    return lines
-
-
-def _probe_codex_activity(now):
-    """Codex：~/.codex/sessions/**/rollout-*.jsonl 的最新写入时间。
-
-    恢复的旧会话可能位于任意历史日期目录（例如 2026/10/21），
-    所以递归扫描整个 sessions 目录，而不是只看当天文件夹。仅 stat，后台线程执行。
-    """
-    root = os.path.join(HOME_DIR, ".codex", "sessions")
-    newest = 0.0
-    for d, _dirs, files in os.walk(root):
-        for fn in files:
-            if not fn.endswith(".jsonl"):
-                continue
-            try:
-                m = os.path.getmtime(os.path.join(d, fn))
-            except OSError:
-                continue
-            if m > newest:
-                newest = m
-    return _activity_result(newest, now, "~/.codex/sessions 会话写入")
-
-
-def _probe_zcode_activity(now):
-    """ZCode：读取 ~/.zcode/cli/log/zcode-YYYY-MM-DD.jsonl 尾部的事件时间戳。
-
-    该日志空闲时也会每 ~60 秒写一条 zcode_protocol.process.memory_sample 心跳，
-    因此不能看文件 mtime；改为找最近一条 turn./model./tool./ttft./session.event
-    事件（真实对话、模型请求、工具调用才会产生），取其 timestamp 判断是否在工作。
-    """
-    log_dir = os.path.join(HOME_DIR, ".zcode", "cli", "log")
-    newest = 0.0
-    for offset in (0, 1):  # 跨午夜时回退到前一天
-        day = datetime.now() - timedelta(days=offset)
-        path = os.path.join(log_dir, "zcode-%s.jsonl" % day.strftime("%Y-%m-%d"))
-        if not os.path.exists(path):
-            continue
-        for line in reversed(_tail_lines(path)):
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            event = rec.get("event") or ""
-            if not event.startswith(ZCODE_ACTIVE_EVENT_PREFIXES):
-                continue
-            ts = _parse_utc_timestamp(rec.get("timestamp"))
-            if ts is not None:
-                newest = ts
-                break
-        break
-    return _activity_result(newest, now, "~/.zcode/cli/log 非心跳事件")
-
-
-def _probe_antigravity_activity(now):
-    """Antigravity：~/.gemini/antigravity/brain/<会话>/.system_generated 下的实时写入。
-
-    本机实测（会话运行期间逐秒采样）：真正随对话 / 工具执行更新 mtime 的是
-      - brain/<sid>/.system_generated/messages/*          消息快照（单会话 200+ 个文件）
-      - brain/<sid>/.system_generated/logs/transcript*.jsonl  流式转录（回合进行中持续写）
-      - brain/<sid>/.system_generated/tasks/*、steps/     任务日志与步骤输出
-    旧实现只取 os.listdir(messages)[:40]，单会话文件数超过 40 后会截断掉最新写入，
-    导致一直误报待命；这里改为 os.scandir 全量遍历，不再截断（10 个会话共 367 个
-    消息文件实测约 0.04 秒，由后台线程执行）。
-    """
-    brain = os.path.join(HOME_DIR, ".gemini", "antigravity", "brain")
-    newest = 0.0
-    try:
-        sessions = [e for e in os.scandir(brain) if e.is_dir()]
-    except OSError:
-        sessions = []
-    for sess in sessions:
-        gen = os.path.join(sess.path, ".system_generated")
-        for sub in ("messages", "tasks"):
-            try:
-                with os.scandir(os.path.join(gen, sub)) as it:
-                    for entry in it:
-                        try:
-                            m = entry.stat().st_mtime
-                        except OSError:
-                            continue
-                        if m > newest:
-                            newest = m
-            except OSError:
-                pass
-        for fn in ("transcript.jsonl", "transcript_full.jsonl"):
-            try:
-                m = os.path.getmtime(os.path.join(gen, "logs", fn))
-            except OSError:
-                continue
-            if m > newest:
-                newest = m
-        try:
-            m = os.stat(os.path.join(gen, "steps")).st_mtime
-        except OSError:
-            m = 0.0
-        if m > newest:
-            newest = m
-    return _activity_result(newest, now, "~/.gemini/antigravity/brain 会话消息/转录写入")
-
-
-def _probe_dsh_activity(now):
-    """DSH（DeepSeek Harness）：本地会话文件的写入时间。
-
-    依据：
-      - ~/.dsh/storages/session_projcache/sessions/*.json  会话投影缓存（回合中持续落盘）
-      - ~/.dsh/sessions/**/session.v4.jsonl.zstd           会话正文归档
-      - ~/.dsh/.dshw-turn.json                             桌面挂件记录的回合（seq / updatedAt）
-    注意：~/.dsh/.dshw-usage.json 与 ~/.dsh/storages/token-monitor/token-monitor.db-wal
-    会被后台余额/用量轮询每 1–5 分钟写入一次（本机实测），不能当作“工作中”信号，故排除。
-    """
-    newest = 0.0
-    cache_dir = os.path.join(HOME_DIR, ".dsh", "storages", "session_projcache", "sessions")
-    try:
-        with os.scandir(cache_dir) as it:
-            for entry in it:
-                if not entry.name.endswith(".json"):
-                    continue
-                try:
-                    m = entry.stat().st_mtime
-                except OSError:
-                    continue
-                if m > newest:
-                    newest = m
-    except OSError:
-        pass
-    try:
-        newest = max(newest, os.path.getmtime(os.path.join(HOME_DIR, ".dsh", ".dshw-turn.json")))
-    except OSError:
-        pass
-    sessions = os.path.join(HOME_DIR, ".dsh", "sessions")
-    for d, _dirs, files in os.walk(sessions):
-        for fn in files:
-            if not fn.endswith(".zstd"):
-                continue
-            try:
-                m = os.path.getmtime(os.path.join(d, fn))
-            except OSError:
-                continue
-            if m > newest:
-                newest = m
-    return _activity_result(newest, now, "~/.dsh 会话缓存/归档写入")
-
-
-def _probe_gemini_activity(now):
-    """Gemini Windows 桌面端：解析 %LOCALAPPDATA%/Google/Gemini/logs/gemini.log。
-
-    空闲时该日志每分钟仍会写 SET_CRASH_ANNOTATION 心跳，因此不能看 mtime；
-    真正的对话回合在 turn_lifecycle 中记录：
-      "phase and clientTools: start true"    开始生成
-      "phase and clientTools: complete true" 回合结束
-    取最后一条回合状态：start 且距今 ≤30 分钟视为工作中，complete 视为待命。
-    """
-    last_state, last_ts = None, None
-    for line in _tail_lines(GEMINI_LOG):
-        m = GEMINI_TURN_RE.search(line)
-        if not m:
-            continue
-        last_state = m.group(1)
-        tm = LOG_TS_RE.match(line)
-        last_ts = _parse_utc_timestamp(tm.group(1)) if tm else None
-    if last_state is None:
-        return {"active": False, "age": None, "basis": "gemini.log 无回合记录"}
-    age = max(0.0, now - last_ts) if last_ts else None
-    active = last_state == "start" and age is not None and age <= GEMINI_ACTIVE_MAX_AGE
-    return {"active": active, "age": age, "basis": "gemini.log turn_lifecycle=%s" % last_state}
-
-
-def _probe_trae_activity(now):
-    """TRAE（Trae CN / TRAE SOLO）：AI 代理会话数据库的写入时间。
-
-    %APPDATA%/Trae CN/ModularData/ai-agent/database.db（及 -wal）在发消息、模型流式
-    回复、工具调用时都会实时写入（本机实测）；仅打开 IDE 不对话不会持续写入。
-    """
-    newest = 0.0
-    for root in TRAE_AGENT_DB_ROOTS:
-        for fn in ("database.db-wal", "database.db"):
-            try:
-                newest = max(newest, os.path.getmtime(os.path.join(root, fn)))
-            except OSError:
-                continue
-    return _activity_result(newest, now, "%APPDATA%/Trae CN/.../ai-agent/database.db 写入")
-
-
-_ACTIVITY_PROBES = (
-    ("Codex", _probe_codex_activity),
-    ("ZCode", _probe_zcode_activity),
-    ("Antigravity", _probe_antigravity_activity),
-    ("DSH", _probe_dsh_activity),
-    ("Gemini", _probe_gemini_activity),
-    ("TRAE", _probe_trae_activity),
-)
-
-
-class _PROCESSENTRY32W(ctypes.Structure):
-    _fields_ = [
-        ("dwSize", wintypes.DWORD),
-        ("cntUsage", wintypes.DWORD),
-        ("th32ProcessID", wintypes.DWORD),
-        ("th32DefaultHeapID", ctypes.c_size_t),
-        ("th32ModuleID", wintypes.DWORD),
-        ("cntThreads", wintypes.DWORD),
-        ("th32ParentProcessID", wintypes.DWORD),
-        ("pcPriClassBase", wintypes.LONG),
-        ("dwFlags", wintypes.DWORD),
-        ("szExeFile", wintypes.WCHAR * 260),
-    ]
-
-
-def snapshot_process_names():
-    """Win32 进程名快照：返回当前所有进程 exe 名称的小写集合；异常安全返回空集合。"""
-    names = set()
-    if sys.platform != "win32":
-        return names
-    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
-    handle = None
-    try:
-        kernel32 = ctypes.windll.kernel32
-        kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-        kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
-        kernel32.Process32FirstW.argtypes = [ctypes.c_void_p,
-                                            ctypes.POINTER(_PROCESSENTRY32W)]
-        kernel32.Process32FirstW.restype = wintypes.BOOL
-        kernel32.Process32NextW.argtypes = [ctypes.c_void_p,
-                                           ctypes.POINTER(_PROCESSENTRY32W)]
-        kernel32.Process32NextW.restype = wintypes.BOOL
-        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-        kernel32.CloseHandle.restype = wintypes.BOOL
-
-        handle = kernel32.CreateToolhelp32Snapshot(0x00000002, 0)  # TH32CS_SNAPPROCESS
-        if not handle or handle == INVALID_HANDLE_VALUE:
-            return names
-        entry = _PROCESSENTRY32W()
-        entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
-        if not kernel32.Process32FirstW(handle, ctypes.byref(entry)):
-            return names
-        while True:
-            exe = (entry.szExeFile or "").strip().lower()
-            if exe:
-                names.add(exe)
-            if not kernel32.Process32NextW(handle, ctypes.byref(entry)):
-                break
-    except Exception:
-        return set()
-    finally:
-        if handle and handle != INVALID_HANDLE_VALUE:
-            try:
-                ctypes.windll.kernel32.CloseHandle(handle)
-            except Exception:
-                pass
-    return names
-
-
-def visible_window_titles():
-    """Win32 可见顶层窗口标题列表（统一转小写）；异常安全返回空列表。"""
-    titles = []
-    if sys.platform != "win32":
-        return titles
-    try:
-        user32 = ctypes.windll.user32
-        WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-        user32.IsWindowVisible.argtypes = [wintypes.HWND]
-        user32.IsWindowVisible.restype = wintypes.BOOL
-        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
-        user32.GetWindowTextLengthW.restype = ctypes.c_int
-        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-        user32.GetWindowTextW.restype = ctypes.c_int
-        user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
-        user32.EnumWindows.restype = wintypes.BOOL
-
-        def _callback(hwnd, _lparam):
-            try:
-                if user32.IsWindowVisible(hwnd):
-                    length = user32.GetWindowTextLengthW(hwnd)
-                    if length > 0:
-                        buf = ctypes.create_unicode_buffer(length + 1)
-                        user32.GetWindowTextW(hwnd, buf, length + 1)
-                        text = buf.value.strip().lower()
-                        if text:
-                            titles.append(text)
-            except Exception:
-                pass
-            return True
-
-        callback = WNDENUMPROC(_callback)
-        user32.EnumWindows(callback, 0)
-    except Exception:
-        return titles
-    return titles
-
-
-def split_activity_patterns(value):
-    """解析逗号分隔的配置（兼容中英文逗号），返回小写去空列表。"""
-    if not isinstance(value, str):
-        return []
-    return [p.strip().lower() for p in re.split(r"[,，]", value) if p.strip()]
-
-
-def _normalize_process_pattern(pattern):
-    p = (pattern or "").strip().lower()
-    if not p:
-        return ""
-    if "." not in p:
-        p += ".exe"
-    return p
-
-
-def resolve_activity_rules(raw=None):
-    """合并用户配置与默认规则：字段缺失时用默认值；显式空字符串表示停用对应检测方式。"""
-    raw = raw if isinstance(raw, dict) else {}
-    out = {}
-    for name in ACTIVITY_NAMES:
-        src = raw.get(name)
-        src = src if isinstance(src, dict) else {}
-        dft = ACTIVITY_DEFAULT_RULES.get(name, {})
-        item = {}
-        for field in ("process_names", "window_keywords"):
-            val = src.get(field, dft.get(field, ""))
-            if val is None:
-                val = ""
-            if not isinstance(val, str):
-                val = str(val)
-            item[field] = val
-        out[name] = item
-    return out
-
-
-def match_activity_processes(processes, process_names):
-    """返回命中配置的进程名列表（忽略大小写，可省略 .exe）。"""
-    patterns = {_normalize_process_pattern(p)
-                for p in split_activity_patterns(process_names)}
-    patterns.discard("")
-    if not patterns or not processes:
-        return []
-    return sorted({p for p in processes if p in patterns})
-
-
-def match_activity_windows(titles, window_keywords):
-    """返回命中关键词的可见窗口标题列表（忽略大小写，按包含匹配）。"""
-    keywords = split_activity_patterns(window_keywords)
-    if not keywords or not titles:
-        return []
-    return [t for t in titles if any(k in t for k in keywords)]
-
-
-def classify_activity_state(log_active, online):
-    """三态优先级：working（本地日志活跃） > idle（进程/窗口命中） > offline。"""
-    if log_active:
-        return "working"
-    if online:
-        return "idle"
-    return "offline"
-
-
-def collect_activity(now=None, rules=None):
-    """探测 6 个 AI 工具的三态（由后台线程调用，不阻塞 Tk 主线程）。
-
-    working：本地日志/会话最近有写入（优先，即使进程检测未命中）；
-    idle：本地日志无近期写入，但命中进程名或可见顶层窗口标题关键词；
-    offline：以上均未命中。
-    进程名快照与窗口标题仅通过 Win32 API（ctypes，无 subprocess）获取，异常安全。
-    """
-    now = time.time() if now is None else now
-    resolved = resolve_activity_rules(rules)
-    try:
-        processes = snapshot_process_names()
-    except Exception:
-        processes = set()
-    try:
-        titles = visible_window_titles()
-    except Exception:
-        titles = []
-    out = {}
-    for name, fn in _ACTIVITY_PROBES:
-        cfg = resolved.get(name, {})
-        matched_procs = match_activity_processes(processes, cfg.get("process_names", ""))
-        matched_wins = match_activity_windows(titles, cfg.get("window_keywords", ""))
-        try:
-            log = fn(now)
-        except Exception as exc:  # 单个探针异常不影响其它工具
-            log = {"active": False, "age": None, "basis": "探测异常：%s" % exc}
-        log_active = bool(log.get("active"))
-        online = bool(matched_procs or matched_wins)
-        state = classify_activity_state(log_active, online)
-        detail = log.get("basis") or ""
-        if state == "idle":
-            parts = []
-            if matched_procs:
-                parts.append("进程: " + ", ".join(matched_procs[:2]))
-            if matched_wins:
-                parts.append("窗口: " + ", ".join(t[:36] for t in matched_wins[:2]))
-            detail = " / ".join(parts)
-        elif state == "offline":
-            detail = detail or "未匹配进程 / 窗口"
-        out[name] = {
-            "state": state,
-            "active": state == "working",
-            "log_active": log_active,
-            "process_hit": bool(matched_procs),
-            "window_hit": bool(matched_wins),
-            "matched_processes": matched_procs[:3],
-            "matched_windows": matched_wins[:3],
-            "age": log.get("age"),
-            "basis": log.get("basis") or "",
-            "detail": detail,
-        }
-    return out
-
-
-_ACTIVITY_ALIASES = (
-    ("Codex", ("codex",)),
-    ("ZCode", ("zcode", "智谱", "bigmodel")),
-    ("Antigravity", ("antigravity",)),
-    ("DSH", ("dsh", "deepseek harness")),
-    ("Gemini", ("gemini",)),
-    ("TRAE", ("trae",)),
-)
-
-
-def activity_key_for(item, group_name=""):
-    """条目 → 顶部活跃胶囊的键；Token Plan（百炼套餐）等没有工作概念的返回 None。"""
-    if item.get("type") == "live":
-        src = (item.get("source") or "").lower()
-        if src == "codex":
-            return "Codex"
-        if src == "antigravity":
-            return "Antigravity"
-        if src == "bigmodel":
-            return "ZCode"
-        if src == "bailian":
-            return None  # Token Plan 是套餐额度，没有“工作中”概念
-    text = ("%s %s" % (group_name or "", item.get("name") or "")).lower()
-    for key, words in _ACTIVITY_ALIASES:
-        if any(w in text for w in words):
-            return key
-    return None
-
-
-# ---------------- 智谱错峰规则 ----------------
-GLM_PEAK_START_HOUR = 14
-GLM_PEAK_END_HOUR = 18
-
-
-def glm_peak_state(now):
-    """智谱 Coding Plan 错峰判断，返回 (是否高峰, 徽标文字, 颜色)。
-
-    规则：每周一至周五 14:00-18:00 为高峰期，其余时间与周末全天按 5 折抵扣。
-    """
-    is_weekday = now.weekday() < 5
-    if is_weekday and GLM_PEAK_START_HOUR <= now.hour < GLM_PEAK_END_HOUR:
-        return (True, "高峰期 · %02d:00 结束" % GLM_PEAK_END_HOUR, RED)
-    if not is_weekday:
-        return (False, "周末全天 5 折", BADGE_GREEN)
-    if now.hour < GLM_PEAK_START_HOUR:
-        return (False, "错峰 5 折 · %02d:00 开始" % GLM_PEAK_START_HOUR, BADGE_GREEN)
-    if now.weekday() == 4:
-        return (False, "错峰 5 折 · 下周一 14:00", BADGE_GREEN)
-    return (False, "错峰 5 折 · 明天 14:00", BADGE_GREEN)
-
-
-# ---------------- 默认数据 ----------------
-ITEM_TYPE_FIELDS = {
-    "cycle": ("cycle_value", "cycle_unit", "anchor"),
-    "deadline": ("start", "due"),
-    "live": ("source", "match"),
-}
-
-
-def clean_item(item):
-    """按条目类型只保留必要字段，清理历史遗留的无关字段（兼容旧 data.json 读取）。"""
-    t = item.get("type") or "cycle"
-    out = {
-        "name": (item.get("name") or "").strip(),
-        "group": (item.get("group") or "").strip(),
-        "type": t,
-        "color": item.get("color") or PALETTE[0],
-    }
-    if t == "cycle":
-        out["cycle_value"] = item.get("cycle_value", 1)
-        out["cycle_unit"] = item.get("cycle_unit", "天")
-        out["anchor"] = item.get("anchor", "")
-    elif t == "deadline":
-        out["start"] = item.get("start", "")
-        out["due"] = item.get("due", "")
-    elif t == "live":
-        src = item.get("source") or "codex"
-        out["source"] = src
-        match = item.get("match") or ""
-        if not match:
-            matches = (LIVE_SOURCES.get(src) or {}).get("matches") or [("", "")]
-            match = matches[0][0]
-        out["match"] = match
-    else:
-        out["type"] = "cycle"
-        out["cycle_value"] = item.get("cycle_value", 1)
-        out["cycle_unit"] = item.get("cycle_unit", "天")
-        out["anchor"] = item.get("anchor", "")
-    return out
-
-
-def default_items():
-    now = datetime.now()
-    due = (now + timedelta(days=30)).replace(hour=0, minute=0, second=0, microsecond=0)
-    return [
-        {"name": "Codex · 5小时窗口", "group": "Codex", "type": "live",
-         "source": "codex", "match": "primary", "color": "#10a37f"},
-        {"name": "Codex · 每周额度", "group": "Codex", "type": "live",
-         "source": "codex", "match": "secondary", "color": "#10a37f"},
-        {"name": "Antigravity · 5小时窗口", "group": "Antigravity", "type": "live",
-         "source": "antigravity", "match": "5h", "color": "#a371f7"},
-        {"name": "Antigravity · 每周额度", "group": "Antigravity", "type": "live",
-         "source": "antigravity", "match": "weekly", "color": "#a371f7"},
-        {"name": "Token Plan", "type": "live", "source": "bailian",
-         "match": "month", "color": "#58a6ff"},
-        {"name": "ZCode · 5小时额度", "group": "ZCode", "type": "live",
-         "source": "bigmodel", "match": "3/5", "color": "#ec6cb9"},
-        {"name": "ZCode · 月度额度", "group": "ZCode", "type": "live",
-         "source": "bigmodel", "match": "6/1", "color": "#ec6cb9"},
-        {"name": "订阅 ①", "type": "deadline",
-         "start": (now - timedelta(days=30)).strftime("%Y-%m-%d %H:%M"),
-         "due": due.strftime("%Y-%m-%d %H:%M"), "color": "#f0883e"},
-        {"name": "订阅 ②", "type": "deadline",
-         "start": (now - timedelta(days=30)).strftime("%Y-%m-%d %H:%M"),
-         "due": due.strftime("%Y-%m-%d %H:%M"), "color": "#e3b341"},
-    ]
-
-
-def migrate_items(items):
-    """升级旧数据：Codex / Antigravity / ZCode 的时间推算改为实时额度，并补齐同软件编组。"""
-    result, changed = [], False
-    for it in items:
-        name = it.get("name") or ""
-        low = name.lower()
-        if it.get("type") == "cycle" and "zcode" in low:
-            color = it.get("color") or "#ec6cb9"
-            result.append({"name": "ZCode · 5小时额度", "group": "ZCode",
-                           "type": "live", "source": "bigmodel",
-                           "match": "3/5", "color": color})
-            result.append({"name": "ZCode · 月度额度", "group": "ZCode",
-                           "type": "live", "source": "bigmodel",
-                           "match": "6/1", "color": color})
-            changed = True
-        elif it.get("type") == "cycle" and (
-                "antigravity" in low or "反重力" in name):
-            # Antigravity 的 5 小时 / 周额度可从本地 language_server 实时读取，
-            # 旧的单条周期条目拆分为同编组的 5 小时窗口 + 每周额度两条实时额度
-            color = it.get("color") or "#a371f7"
-            result.append({"name": "Antigravity · 5小时窗口", "group": "Antigravity",
-                           "type": "live", "source": "antigravity",
-                           "match": "5h", "color": color})
-            result.append({"name": "Antigravity · 每周额度", "group": "Antigravity",
-                           "type": "live", "source": "antigravity",
-                           "match": "weekly", "color": color})
-            changed = True
-        elif it.get("type") == "cycle" and "codex" in low:
-            match = "secondary" if ("周" in name or "week" in low) else "primary"
-            it["type"] = "live"
-            it["source"] = "codex"
-            it["match"] = match
-            it["group"] = it.get("group") or "Codex"
-            for k in ("cycle_value", "cycle_unit", "anchor"):
-                it.pop(k, None)
-            changed = True
-            result.append(it)
-        elif it.get("type") == "cycle" and (
-                "token" in low or "百炼" in name or "千问" in name):
-            it["type"] = "live"
-            it["source"] = "bailian"
-            it["match"] = "month"
-            for k in ("cycle_value", "cycle_unit", "anchor"):
-                it.pop(k, None)
-            changed = True
-            result.append(it)
-        else:
-            result.append(it)
-    # 同软件条目自动归入同一编组（Codex / Antigravity / ZCode）
-    for it in result:
-        if it.get("group"):
-            continue
-        name = (it.get("name") or "").lower()
-        for group in ("Codex", "Antigravity", "ZCode"):
-            if name.startswith(group.lower()) or ("· " + group.lower()) in name:
-                it["group"] = group
-                changed = True
-                break
-    # 旧命名：反重力 -> Antigravity
-    for it in result:
-        if (it.get("name") or "").strip() == "反重力":
-            it["name"] = "Antigravity"
-            changed = True
-    # 按类型裁剪冗余字段（旧 data.json 里 live 条目可能残留 start/due/cycle_* 等）
-    cleaned = []
-    for it in result:
-        c = clean_item(it)
-        if c != it:
-            changed = True
-        cleaned.append(c)
-    return cleaned, changed
-
+# （实时额度、活跃检测、峰谷规则、数据迁移已统一抽离至 core 包）
 
 # ---------------- 主窗口 ----------------
 class TimerApp:
@@ -6021,8 +4674,7 @@ class TimerApp:
     def save_data(self):
         self.data["items"] = self.items
         try:
-            with open(DATA_FILE, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, ensure_ascii=False, indent=2)
+            atomic_write_json(DATA_FILE, self.data)
         except OSError as exc:
             messagebox.showerror("保存失败", "无法写入数据文件：\n%s" % exc,
                                  parent=self.root)
@@ -6950,75 +5602,6 @@ class EditDialog(tk.Toplevel):
 
 
 # ---------------- 系统辅助 ----------------
-def virtual_screen_bounds(root=None):
-    """虚拟桌面范围（含所有显示器）：(vx, vy, vw, vh)。
-
-    Windows 下优先用 GetSystemMetrics(76..79) 获取真实的虚拟桌面（Tk 的
-    winfo_vroot* 在部分多屏/DPI 场景只返回主屏尺寸）；其它平台或失败时回退 Tk。
-    """
-    if sys.platform == "win32":
-        try:
-            u = ctypes.windll.user32
-            vx, vy = u.GetSystemMetrics(76), u.GetSystemMetrics(77)
-            vw, vh = u.GetSystemMetrics(78), u.GetSystemMetrics(79)
-            if vw > 1 and vh > 1:
-                return vx, vy, vw, vh
-        except Exception:
-            pass
-    if root is not None:
-        try:
-            vx, vy = root.winfo_vrootx(), root.winfo_vrooty()
-            vw, vh = root.winfo_vrootwidth(), root.winfo_vrootheight()
-            if vw > 1 and vh > 1:
-                return vx, vy, vw, vh
-        except tk.TclError:
-            pass
-        try:
-            return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
-        except tk.TclError:
-            pass
-    return 0, 0, 1920, 1080
-
-
-class _MONITORINFO(ctypes.Structure):
-    _fields_ = [("cbSize", wintypes.DWORD),
-                ("rcMonitor", wintypes.RECT),
-                ("rcWork", wintypes.RECT),
-                ("dwFlags", wintypes.DWORD)]
-
-
-def monitor_rects_at(x, y, root=None):
-    """返回屏幕坐标 (x, y) 所在显示器的边界：{"monitor": (l,t,r,b), "work": (l,t,r,b)}。
-
-    通过 ctypes 调用 Win32 MonitorFromPoint(MONITOR_DEFAULTTONEAREST) + GetMonitorInfoW，
-    同时取完整显示器 rcMonitor 与工作区 rcWork（排除任务栏），多显示器下准确吸附当前屏幕边缘。
-    """
-    if sys.platform == "win32":
-        try:
-            user32 = ctypes.windll.user32
-            user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
-            user32.MonitorFromPoint.restype = ctypes.c_void_p
-            user32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.POINTER(_MONITORINFO)]
-            user32.GetMonitorInfoW.restype = wintypes.BOOL
-            hmon = user32.MonitorFromPoint(
-                wintypes.POINT(int(round(x)), int(round(y))), 2)  # MONITOR_DEFAULTTONEAREST
-            if hmon:
-                mi = _MONITORINFO()
-                mi.cbSize = ctypes.sizeof(_MONITORINFO)
-                if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
-                    mon = (int(mi.rcMonitor.left), int(mi.rcMonitor.top),
-                           int(mi.rcMonitor.right), int(mi.rcMonitor.bottom))
-                    work = (int(mi.rcWork.left), int(mi.rcWork.top),
-                            int(mi.rcWork.right), int(mi.rcWork.bottom))
-                    if work[2] - work[0] > 1 and work[3] - work[1] > 1:
-                        return {"monitor": mon, "work": work}
-        except Exception:
-            pass
-    vx, vy, vw, vh = virtual_screen_bounds(root)
-    fallback = (int(vx), int(vy), int(vx + vw), int(vy + vh))
-    return {"monitor": fallback, "work": fallback}
-
-
 class _ACCENTPOLICY(ctypes.Structure):
     _fields_ = [("AccentState", ctypes.c_int), ("AccentFlags", ctypes.c_int),
                 ("GradientColor", ctypes.c_uint32), ("AnimationId", ctypes.c_int)]
@@ -7226,14 +5809,7 @@ def enable_dpi_awareness():
 
 
 def load_data():
-    try:
-        with open(DATA_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict):
-            return data
-    except (OSError, ValueError):
-        pass
-    return {}
+    return load_json_file(DATA_FILE)
 
 
 def main():

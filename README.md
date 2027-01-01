@@ -21,6 +21,14 @@ Windows 桌面悬浮看板（窗口标题与标题栏均为「仪表盘」），
 
 ## 更新说明
 
+### v2.1.0
+
+- **架构解耦与 EXE 大幅瘦身**：抽离无 GUI 依赖的 `core/` 核心包（`config` / `time_rules` / `fetchers` / `activity` / `win32`），打包排除 `tkinter` / `PIL` / `numpy` / `cryptography` 等无关依赖，单文件 `Dashboard.exe` 由 ~44.5 MB 精简至 **~15.1 MB**（解压文件数 1,169 → 169）
+- **多智能体标准插件与 CLI**：新增零第三方依赖 Stdio MCP Server（`mcp_server.py`，7 个工具）、通用 Skill（`skills/ai-quota-dashboard/SKILL.md`）、`cli.py` 与一键安装脚本 `install-plugin.ps1`，同时兼容 Antigravity 原生插件与 Claude Code（`.claude-plugin/` + `.mcp.json`）
+- **只读自动识别已安装工具（新增 Claude）**：扩展支持 `Claude`（Desktop / Code）；默认「自动」模式通过程序路径、`PATH`、Windows 卸载注册表（忽略已删除目录残留）与 MSIX 应用包只读探测，卸载自动隐藏，设置页支持「自动 / 显示 / 隐藏」三档开关
+- **自动识别 5 小时限制与单环自适应**：按平台真实窗口时长（如 Codex `limit_window_seconds`）动态判断 `has_5h_limit`，区分「读取中」与「无限制」；无 5h 窗口但有周/月额度时自动切换清爽单发光环并回退灵动岛迷你环，MCP/CLI 同步透出 `has_5h_limit` 与 `sources_meta`
+- **稳定性、性能与桌面体验升级**：按源并发抓取与单源增量推送、热缓存磁盘探测、前端增量 DOM 更新（保留 CSS 过渡）、高 DPI 逻辑/物理坐标隔离、WinForms UI 线程安全封送与异常防护、原生系统托盘、隐藏任务栏图标、单实例互斥锁、开机自启、标题栏手动刷新、自定义液态玻璃右键菜单、`data.json` 原子写入及 31 项核心/插件单测（CI 打包前自动执行）
+
 ### v2.0.0
 
 - **全新渲染架构**：升级为 Python 后端 + Windows 原生 WebView2（pywebview）+ 单文件 HTML/CSS/SVG GPU 硬件加速界面（`ui/index.html`），完整保留原有纯本地额度抓取与三态进程监测，不引入 Electron / 重型 Chromium，体积依然轻巧
@@ -295,26 +303,85 @@ pyinstaller --noconfirm --onefile --windowed --name Dashboard --icon=app.ico ^
 
 ```text
 .
-├─ main.py                     # v2.0 入口：pywebview 窗口 / DWM Acrylic / Win32 拖拽缩放吸附 / JS API 桥接
-├─ backend.py                  # v2.0 后端服务：复用 quota_timer.py 的实时额度、活跃检测、峰谷规则与 data.json 读写
+├─ core/                       # 无 GUI 依赖的核心包（config / time_rules / fetchers / activity / win32）
+├─ cli.py                      # 零依赖 CLI 与共享查询/编辑服务层（供终端与 Skill 调用）
+├─ mcp_server.py               # 零依赖 Stdio MCP Server（JSON-RPC 2.0，7 个工具）
+├─ plugin.json                 # Antigravity 插件清单（配合 mcp_config.json / assets/logo.png / rules/ / skills/）
+├─ .claude-plugin/plugin.json  # Claude Code 兼容插件清单（配合 .mcp.json）
+├─ skills/ai-quota-dashboard/  # 通用 Agent Skill（SKILL.md）
+├─ rules/AGENTS.md             # 插件级精简安全规则
+├─ install-plugin.ps1          # 一键安装/卸载到 Antigravity 插件目录与 ~/.agents/skills/
+├─ main.py                     # v2.0 入口：pywebview 窗口 / 高 DPI / 系统托盘 / 单实例 / Win32 拖拽缩放吸附 / JS API 桥接
+├─ backend.py                  # v2.0 后端服务：并发额度拉取、原子写盘、错误透传与增量视图快照
 ├─ ui/
-│  └─ index.html               # 单文件 HTML/CSS/JS 液态玻璃前端（无外部资源）
-├─ quota_timer.py              # v1.2.0 经典 Tk 版主程序 + v2 复用的核心后端能力（依赖 tkinter，可选 Pillow）
+│  └─ index.html               # 单文件 HTML/CSS/JS 液态玻璃前端（增量 DOM 更新、自定义右键菜单、手动刷新）
+├─ tests/
+│  ├─ test_core.py             # 核心时间规则、迁移、原子写盘、跨午夜日志与竞态容错单测
+│  └─ test_backend.py          # 并发增量推送、stale 错误保留、无 Tk/PIL 依赖约束测试
+├─ quota_timer.py              # v1.2.0 经典 Tk 版主程序（复用 core 包；依赖 tkinter，可选 Pillow）
 ├─ app.ico                     # 应用图标（运行时窗口 / 任务栏图标 + EXE 图标）
-├─ build.bat                   # Windows 一键打包脚本 → dist/Dashboard.exe（含 ui/index.html）
-├─ requirements.txt            # 运行依赖（pywebview；Pillow 可选）
+├─ build.bat                   # Windows 一键瘦身打包脚本 → dist/Dashboard.exe（排除 Tk/PIL/numpy 等）
+├─ requirements.txt            # 运行依赖（pywebview；Pillow 仅 v1 Tk 版可选）
 ├─ requirements-build.txt      # 打包依赖（requirements.txt + PyInstaller）
 ├─ 启动.bat                    # 源码方式后台静默启动（v2 main.py）
-├─ LICENSE                     # MIT 开源协议（发布前填写作者名）
+├─ LICENSE                     # MIT 开源协议
 ├─ README.md
 ├─ docs/
 │  └─ preview.png              # README 预览图（脱敏默认示例数据）
 └─ .github/
    └─ workflows/
-      └─ release.yml           # GitHub Actions：构建 Dashboard.exe 并随 tag 发布 Release
+      └─ release.yml           # GitHub Actions：先跑单测，再构建瘦身 Dashboard.exe 并发布 Release
 ```
 
+本版优化亮点：
+
+- **架构解耦与 EXE 瘦身**：抽离无 GUI 依赖的 `core/` 包，打包排除 `tkinter` / `PIL` / `numpy` / `cryptography` 等无关依赖，大幅减小单文件体积并提升冷启动速度
+- **只读自动识别已安装智能体（含 Claude）**：顶部状态栏、灵动岛与侧边 HUD 扩展支持 `Claude`（Desktop / Code）；默认「自动」模式下仅通过本机只读方式检查程序路径、`PATH` 命令、Windows 卸载注册表（忽略已删除目录残留）与 MSIX 应用包（不触碰凭证、不联网），软件卸载后自动隐藏，并在「设置 → 状态栏」支持逐工具切换「自动 / 显示 / 隐藏」
+- **并发抓取与低 IO 探测**：实时额度按数据源并发请求、单源完成即增量推送；活跃日志探测引入目录 mtime 热缓存 + 45 秒低频全量兜底；`data.json` 改用临时文件 + `os.replace` 原子写入
+- **前端增量渲染与桌面体验**：移除每秒全量 `innerHTML` 重建与冗余 `settings` 推送，补齐标题栏手动刷新按钮、自定义液态玻璃右键菜单、失败原因 Tooltip、条目上移/下移排序、高 DPI 坐标换算、系统托盘图标、隐藏任务栏图标（`WS_EX_TOOLWINDOW`）、单实例互斥锁与开机自启动（`HKCU Run`）
+
 本机运行时还会在同目录生成 `data.json`（已加入 `.gitignore`，不会进入版本库）。
+
+## 作为智能体插件 / 技能安装与调用
+
+项目已提供零第三方依赖的 **MCP Stdio Server + 通用 Skill + CLI**，可直接被 Antigravity、Claude Code 及支持 `SKILL.md` / MCP 的智能体安装和调用：
+
+### 一键安装到本机（Windows）
+
+```powershell
+# 安装 Antigravity 全局插件 + ~/.agents/skills/ 通用技能
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all
+
+# 仅安装 Antigravity 插件 / 或卸载
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target antigravity
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all -Uninstall
+```
+
+### 暴露的 7 个 MCP 工具
+
+| 工具名 | 作用 |
+| --- | --- |
+| `get_quota_summary` | 并发查询实时剩余额度、重置倒计时与订阅到期进度 |
+| `get_agent_activity` | 纯只读检测本机 7 个智能体安装状态与三态（`working` / `idle` / `offline`） |
+| `get_peak_pricing` | 查询北京时间（UTC+8）下 DeepSeek 与 ZCode 峰谷 5 折状态 |
+| `list_items` | 列出 `data.json` 全部条目（含 0-based 索引） |
+| `add_item` | 添加 `deadline` / `cycle` / `live` 条目（原子写入） |
+| `update_or_remove_item` | 更新、删除或移动条目顺序（原子写入） |
+| `launch_dashboard` | 后台启动或聚焦 Windows 桌面「仪表盘」悬浮窗 |
+
+### CLI 直接调用（无 MCP 回退）
+
+```bash
+python cli.py quota --json
+python cli.py activity --all --json
+python cli.py peak --json
+python cli.py items list --json
+python cli.py launch --json
+```
+
+### Claude Code / 其他 MCP 客户端
+
+仓库内已包含 `.claude-plugin/plugin.json` 与 `.mcp.json`（使用 `${CLAUDE_PLUGIN_ROOT}/mcp_server.py`），也可在任意 MCP 客户端中通过 Stdio 挂载 `python <仓库路径>/mcp_server.py`。
 
 ## 隐私与安全
 

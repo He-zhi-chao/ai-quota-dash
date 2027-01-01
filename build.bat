@@ -11,10 +11,12 @@ if errorlevel 1 (
 set "ICON_ARG="
 if exist "app.ico" set "ICON_ARG=--icon=app.ico"
 
+set "EXCLUDES=--exclude-module tkinter --exclude-module _tkinter --exclude-module PIL --exclude-module numpy --exclude-module cryptography --exclude-module pytest --exclude-module scipy --exclude-module matplotlib --exclude-module pandas"
+
 where pyinstaller >nul 2>nul
 if errorlevel 1 goto :try_module
 
-pyinstaller --noconfirm --onefile --windowed --name Dashboard %ICON_ARG% --add-data "ui;ui" --collect-all webview --collect-all pythonnet --collect-all clr_loader --hidden-import clr main.py
+pyinstaller --noconfirm --onefile --windowed --name Dashboard %ICON_ARG% --add-data "ui;ui" --collect-all webview --collect-all pythonnet --collect-all clr_loader --hidden-import clr %EXCLUDES% main.py
 goto :check
 
 :try_module
@@ -22,10 +24,9 @@ python -m PyInstaller --version >nul 2>nul
 if errorlevel 1 (
     echo [ERROR] PyInstaller is not installed.
     echo Please run: python -m pip install pyinstaller
-    echo Optional for smoother rings: python -m pip install pillow
     exit /b 1
 )
-python -m PyInstaller --noconfirm --onefile --windowed --name Dashboard %ICON_ARG% --add-data "ui;ui" --collect-all webview --collect-all pythonnet --collect-all clr_loader --hidden-import clr main.py
+python -m PyInstaller --noconfirm --onefile --windowed --name Dashboard %ICON_ARG% --add-data "ui;ui" --collect-all webview --collect-all pythonnet --collect-all clr_loader --hidden-import clr %EXCLUDES% main.py
 
 :check
 if errorlevel 1 (
