@@ -29,9 +29,9 @@ description: >-
 
 未配置 MCP Server、需要通过 CLI 兜底调用时，按以下优先级定位 `cli.py`（下文以 `<cli.py路径>` 代指定位结果）：
 
-1. **相对当前 SKILL.md 所在目录**：优先使用 `../../cli.py`（适配 Codex / DSH 等客户端直接选中本仓库内 `skills/ai-quota-dashboard` 目录加载的场景，无需运行安装脚本）。
-2. **当前目录的 `LOCAL_PATH.txt`**：若当前目录存在由安装脚本生成的 `LOCAL_PATH.txt`，读取其中记录的本地 `cli.py` 与 `data.json` 路径。
-3. **当前工作目录**：最后尝试当前目录下的 `cli.py`。
+1. **当前目录的 `LOCAL_PATH.txt`**：先检查当前目录是否存在由安装脚本生成的 `LOCAL_PATH.txt`（优先适配通过全局 `~/.agents/skills/ai-quota-dashboard/` 安装的 Codex / DSH），若存在则读取其中记录的本地 `cli.py` 与 `data.json` 路径。
+2. **相对当前 SKILL.md 所在目录**：若不存在 `LOCAL_PATH.txt`，则相对于当前 SKILL.md 所在目录查找 `../../cli.py`（适配不运行安装脚本、直接从仓库目录加载的场景）。
+3. **当前工作目录**：最后回退到当前目录下的 `cli.py`。
 
 ```bash
 python <cli.py路径> --json quota
