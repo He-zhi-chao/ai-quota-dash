@@ -67,8 +67,8 @@ ai-quota-dash/
 ├─ mcp_config.json / .mcp.json # 通用 MCP 配置模板 / Claude Code 插件自动识别配置
 ├─ rules/AGENTS.md             # 插件级安全规则
 ├─ assets/logo.png             # 插件图标
-├─ install-plugin.ps1          # 一键安装 / 卸载脚本（支持 -DataFile / -PythonExe）
-├─ 安装插件.bat                # 双击一键安装插件与通用 Skill
+├─ install-plugin.ps1          # 一键安装 / 卸载脚本（Antigravity / Skill / Codex / DSH MCP）
+├─ 安装插件.bat                # 双击一键安装插件、通用 Skill 与 Codex / DSH MCP
 ├─ 启动.bat                    # 源码方式后台静默启动（main.py）
 ├─ build.bat                   # PyInstaller 单文件瘦身打包脚本
 ├─ requirements.txt            # 运行依赖（pywebview；Pillow 仅经典 Tk 版可选）
@@ -94,8 +94,9 @@ ai-quota-dash/
 
 直接双击仓库根目录的 `安装插件.bat` 即可完成配置：
 
-- 自动将完整插件与本机路径配置写入 Antigravity（`%USERPROFILE%\.gemini\config\plugins\ai-quota-dashboard`）。
-- 自动将通用 Skill 写入 `%USERPROFILE%\.agents\skills\ai-quota-dashboard`，Codex 与 DSH 默认自动扫描该目录，新开对话即可直接查额度（DSH 无需在「添加插件」弹窗中手动添加，也无需手动修改 Codex 的 `config.toml`）。
+- 自动将完整插件与本机路径配置写入 Antigravity（`%USERPROFILE%\.gemini\config\plugins\ai-quota-dashboard`），包含 `mcp_config.json`。
+- 自动将通用 Skill 写入 `%USERPROFILE%\.agents\skills\ai-quota-dashboard`，Codex 与 DSH 默认自动扫描该目录，新开对话即可直接查额度（DSH 无需在「添加插件」弹窗中手动添加，Codex 的 `config.toml` 也由脚本自动维护，无需手动编辑）。
+- 检测到 `%USERPROFILE%\.codex` 或 `%USERPROFILE%\.dsh` 时，自动写入原生 MCP 配置（Codex 的 `~/.codex/config.toml` 标记块、DSH 的 `~/.dsh/cordis.patch.yml` 补丁项），优先直接调用 MCP 工具，免去命令行沙盒审批。
 - 若后续移动了项目文件夹位置，重新双击一次 `安装插件.bat` 即可刷新路径。
 
 #### 方式二：官方方式直接导入（Claude Code / Antigravity）
@@ -104,13 +105,15 @@ ai-quota-dash/
 - **Antigravity**：除双击安装脚本外，也支持使用官方命令 `/plugin install <本地路径或 GitHub 仓库地址>` 导入。
 
 <details>
-<summary>进阶：install-plugin.ps1 高级参数</summary>
+<summary>进阶：install-plugin.ps1 高级参数与卸载</summary>
 
 `安装插件.bat` 等价于 `install-plugin.ps1 -Target all`，也可按需在 PowerShell 中手动调用：
 
 ```powershell
-# 目标选择：antigravity | skills | all（默认 antigravity）
+# 目标选择：antigravity | skills | codex | dsh | all（默认 antigravity）
 powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target codex
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target dsh
 
 # 指定 Python 解释器（Python 未加入 PATH 时）
 powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all -PythonExe "<python.exe路径>"
@@ -118,12 +121,12 @@ powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all -Pytho
 # 指定数据文件（绿色版 EXE 用户可指向其同目录的 data.json）
 powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all -DataFile "<data.json路径>"
 
-# 卸载 Antigravity 插件与通用 Skill
+# 卸载 Antigravity 插件、通用 Skill 及受管的 Codex / DSH MCP 配置
 powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all -Uninstall
 ```
 
-- `-Target antigravity` 仅安装 Antigravity 插件；`-Target skills` 仅写入通用 Skill；`-Target all` 同时安装两者。
-- 安装脚本会在通用 Skill 目录生成 `LOCAL_PATH.txt`，记录本机 `cli.py` 与 `data.json` 路径；移动项目目录后重新运行脚本即可刷新。
+- `-Target antigravity` 仅安装 Antigravity 插件；`-Target skills` 仅写入通用 Skill；`-Target codex` / `-Target dsh` 写入对应原生 MCP 配置；`-Target all` 同时处理以上全部，并在检测到 `~/.codex` 或 `~/.dsh` 目录时自动配置对应客户端。
+- 安装脚本会在通用 Skill 目录生成 `LOCAL_PATH.txt`，记录本机 `cli.py` 与 `data.json` 路径；Codex 与 DSH 配置通过起止标记块管理，重复运行会原地更新，`-Uninstall` 仅移除脚本写入的标记块，不破坏你的其他配置。
 
 </details>
 
@@ -150,9 +153,11 @@ powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all -Unins
 - `AI_QUOTA_DATA_FILE`：指定插件读写的 `data.json`。使用独立打包的 `Dashboard.exe` 时，指向其同目录下的 `data.json`（如 `<exe所在目录>/data.json`），即可与看板共用同一份数据；未设置时默认读取仓库根目录的 `data.json`。
 - `AI_QUOTA_APP_ROOT`：可选，供 `launch_dashboard` 定位桌面看板工程根目录。
 
-无 MCP 时可直接调用 CLI（将 `<cli.py路径>` 替换为实际路径）：
+无 MCP 时优先单次调用 `overview` 获取完整总览（峰谷状态 + 实时额度 + 智能体活跃状态 + 订阅条目），避免连续多次命令；其余子命令可按需单独调用（将 `<cli.py路径>` 替换为实际路径）：
 
 ```bash
+python <cli.py路径> --json overview
+python <cli.py路径> --json overview --no-live
 python <cli.py路径> --json quota
 python <cli.py路径> --json quota --no-live
 python <cli.py路径> --json activity

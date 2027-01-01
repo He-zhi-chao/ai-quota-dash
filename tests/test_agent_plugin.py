@@ -172,6 +172,38 @@ class TestAgentPlugin(unittest.TestCase):
             self.assertEqual(r_rm.returncode, 0, r_rm.stderr)
             self.assertTrue(json.loads(r_rm.stdout)["ok"])
 
+    def test_cli_overview_aggregates_all_sections(self):
+        with tempfile.TemporaryDirectory() as td:
+            data_path = os.path.join(td, "data.json")
+            base = [sys.executable, os.path.join(REPO_ROOT, "cli.py"), "--data", data_path]
+            r_add = subprocess.run(
+                base + ["--json", "items", "add", "--name", "总览订阅", "--type", "deadline", "--due", "2027-10-01 00:00"],
+                capture_output=True, text=True, encoding="utf-8", cwd=REPO_ROOT)
+            self.assertEqual(r_add.returncode, 0, r_add.stderr)
+
+            r_json = subprocess.run(
+                base + ["--json", "overview", "--no-live", "--all"],
+                capture_output=True, text=True, encoding="utf-8", cwd=REPO_ROOT)
+            self.assertEqual(r_json.returncode, 0, r_json.stderr)
+            data = json.loads(r_json.stdout)
+            for key in ("peak", "quota", "activity", "items"):
+                self.assertIn(key, data)
+            self.assertIn("deepseek", data["peak"])
+            self.assertIn("zcode", data["peak"])
+            self.assertFalse(data["quota"]["include_live"])
+            self.assertIn("rings", data["quota"])
+            self.assertIn("tools", data["activity"])
+            names = [it["name"] for it in data["items"]["items"]]
+            self.assertIn("总览订阅", names)
+
+            r_text = subprocess.run(
+                base + ["overview", "--no-live"],
+                capture_output=True, text=True, encoding="utf-8", cwd=REPO_ROOT)
+            self.assertEqual(r_text.returncode, 0, r_text.stderr)
+            for section in ("峰谷状态", "实时额度", "智能体活跃状态", "订阅条目"):
+                self.assertIn(section, r_text.stdout)
+            self.assertIn("总览订阅", r_text.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

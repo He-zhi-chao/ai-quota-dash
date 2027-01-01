@@ -239,6 +239,24 @@ def list_items(data_path=None):
         be.shutdown()
 
 
+def query_overview(data_path=None, include_live=True, timeout_sec=12.0, sources=None,
+                   include_all_activity=False, full_scan=False):
+    """单次聚合峰谷状态、实时额度、智能体活跃状态与订阅条目列表。"""
+    peak = query_peak_pricing()
+    quota = query_quota_summary(
+        data_path, include_live=include_live, timeout_sec=timeout_sec, sources=sources)
+    activity = query_agent_activity(
+        data_path, include_all=include_all_activity, full_scan=full_scan)
+    items = list_items(data_path)
+    return {
+        "generated_at": peak["beijing_time"],
+        "peak": peak,
+        "quota": quota,
+        "activity": activity,
+        "items": items,
+    }
+
+
 def _save_items_atomic(data_path, data, items):
     data["items"] = items
     core.atomic_write_json(data_path, data)
@@ -452,6 +470,30 @@ def format_quota_text(res):
     return "\n".join(lines)
 
 
+def format_overview_text(res):
+    lines = [
+        "=== 峰谷状态 ===",
+        format_peak_text(res["peak"]),
+        "",
+        "=== 实时额度 ===",
+        format_quota_text(res["quota"]),
+        "",
+        "=== 智能体活跃状态 ===",
+        format_activity_text(res["activity"]),
+        "",
+        "=== 订阅条目（%d）===" % res["items"]["count"],
+    ]
+    if not res["items"]["items"]:
+        lines.append("- （无）")
+    for it in res["items"]["items"]:
+        label = it.get("computed_label") or it.get("type") or ""
+        remaining = it.get("computed_remaining") or ""
+        suffix = (" · " + remaining) if remaining else ""
+        lines.append("- [%s] %s（%s）%s" % (
+            it.get("index", ""), it.get("name", ""), label, suffix))
+    return "\n".join(lines)
+
+
 def build_parser():
     p = argparse.ArgumentParser(description="AI 额度与智能体看板 CLI")
     p.add_argument("--data", help="data.json 路径（默认 AI_QUOTA_DATA_FILE 或项目目录 data.json）")
@@ -468,6 +510,13 @@ def build_parser():
     pa.add_argument("--full-scan", action="store_true", help="强制全量刷新缓存")
 
     sub.add_parser("peak", help="查询 DeepSeek / ZCode 当前北京时间峰谷 5 折状态")
+
+    po = sub.add_parser("overview", help="一次聚合峰谷状态、实时额度、智能体活跃状态与订阅条目")
+    po.add_argument("--no-live", action="store_true", help="跳过实时网络/CLI 抓取")
+    po.add_argument("--timeout", type=float, default=12.0, help="单次实时抓取总超时秒数")
+    po.add_argument("--sources", nargs="*", help="仅抓取指定来源（codex/antigravity/bigmodel/bailian）")
+    po.add_argument("--all", action="store_true", help="活跃状态包含未安装或隐藏的工具")
+    po.add_argument("--full-scan", action="store_true", help="强制全量刷新活跃探测缓存")
 
     pi = sub.add_parser("items", help="管理 data.json 条目")
     isub = pi.add_subparsers(dest="subcmd", required=True)
@@ -530,6 +579,15 @@ def main(argv=None):
                 _print_result(res, True)
             else:
                 print(format_quota_text(res))
+        elif args.command == "overview":
+            res = query_overview(
+                args.data, include_live=not args.no_live,
+                timeout_sec=args.timeout, sources=args.sources,
+                include_all_activity=args.all, full_scan=args.full_scan)
+            if args.json:
+                _print_result(res, True)
+            else:
+                print(format_overview_text(res))
         elif args.command == "items":
             if args.subcmd == "list":
                 _print_result(list_items(args.data), args.json)
