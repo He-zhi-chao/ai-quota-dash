@@ -49,6 +49,11 @@ class TestAgentPlugin(unittest.TestCase):
         with open(os.path.join(REPO_ROOT, ".claude-plugin", "plugin.json"), "r", encoding="utf-8") as f:
             cp = json.load(f)
         self.assertEqual(cp["name"], "ai-quota-dashboard")
+        import mcp_server
+        self.assertEqual(pj["version"], "2.2.0")
+        self.assertEqual(cp["version"], pj["version"])
+        self.assertEqual(mcp_server.SERVER_VERSION, pj["version"])
+        self.assertTrue(os.path.isfile(os.path.join(REPO_ROOT, "安装插件.bat")))
         with open(os.path.join(REPO_ROOT, ".mcp.json"), "r", encoding="utf-8") as f:
             cm = json.load(f)
         self.assertIn("ai-quota-dashboard", cm["mcpServers"])

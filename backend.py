@@ -18,6 +18,18 @@ from datetime import datetime
 
 import core
 
+LIVE_RETRY_BACKOFF = (15, 30, 60)
+
+
+def _should_fast_retry(err_msg):
+    """临时网络/代理/限流失败走短退避重试；登录失效或缺少凭证不高频重试。"""
+    if not err_msg or err_msg.startswith("AUTH:"):
+        return False
+    for hint in ("未找到", "未登录", "未知数据来源"):
+        if hint in err_msg:
+            return False
+    return True
+
 
 def _clamp_int(value, lo, hi, default):
     try:
@@ -116,6 +128,8 @@ class QuotaBackend:
         self.live_stale = {}
         self.live_ok_time = {}
         self._live_in_flight = set()
+        self._live_fail_count = {}
+        self._live_retry_at = {}
         self.live_queue = queue.Queue()
         self.live_updated = None
         self._live_updated_ts = None
@@ -252,6 +266,8 @@ class QuotaBackend:
 
     def request_live_now(self):
         with self._lock:
+            self._live_fail_count.clear()
+            self._live_retry_at.clear()
             self._live_updated_ts = time.time()
             started = self._request_live_locked()
             if not started and self._live_in_flight:
@@ -274,6 +290,8 @@ class QuotaBackend:
                 self.live_last_errors[src] = None
                 self.live_stale[src] = False
                 self.live_ok_time[src] = now
+                self._live_fail_count.pop(src, None)
+                self._live_retry_at.pop(src, None)
             else:
                 msg = err or "获取失败"
                 self.live_last_errors[src] = msg
@@ -283,6 +301,14 @@ class QuotaBackend:
                     self.live_stale[src] = True
                 else:
                     self.live_errors[src] = msg
+                if _should_fast_retry(msg):
+                    cnt = self._live_fail_count.get(src, 0) + 1
+                    self._live_fail_count[src] = cnt
+                    delay = LIVE_RETRY_BACKOFF[min(cnt - 1, len(LIVE_RETRY_BACKOFF) - 1)]
+                    self._live_retry_at[src] = time.time() + delay
+                else:
+                    self._live_fail_count.pop(src, None)
+                    self._live_retry_at.pop(src, None)
             self.live_updated = now
             self._live_updated_ts = time.time()
         if not self._live_in_flight and self._live_refresh_pending:
@@ -333,6 +359,17 @@ class QuotaBackend:
                         or (not self._live_in_flight and now_ts - self._live_updated_ts >= core.LIVE_REFRESH_SEC)):
                     self._live_refresh_pending = False
                     self._request_live_locked()
+                elif self._live_retry_at:
+                    retry_due = [
+                        src for src in self._active_sources_locked()
+                        if src not in self._live_in_flight
+                        and (self._live_retry_at.get(src) or 0) > 0
+                        and now_ts >= self._live_retry_at[src]
+                    ]
+                    if retry_due:
+                        for src in retry_due:
+                            self._live_retry_at.pop(src, None)
+                        self._request_live_locked(retry_due)
             self._check_reset_due_locked(datetime.now())
         return changed
 
@@ -601,14 +638,14 @@ class QuotaBackend:
                 "kind": "cycle", "quota": "", "quota_col": core.TEXT_DIM,
                 "stale": False, "extra": "", "col": brand, "error": "", "error_tip": ""}
 
-    def _bar_days_text(self, info):
+    def _bar_days_text(self, info, is_token=False):
         when = info.get("when")
         kind = info.get("kind")
         if when is not None:
             if kind == "deadline":
                 target = when.strftime("%Y-%m-%d")
             else:
-                target = when.strftime("%m-%d") + " 重置"
+                target = when.strftime("%m-%d") + (" 到期" if is_token else " 重置")
         else:
             target = (info.get("extra") or "").strip() or "—"
         rem = info.get("remaining")
@@ -659,7 +696,7 @@ class QuotaBackend:
                 days = int(rem // 86400)
                 text = "%dd" % days
                 text_col = core.days_text_color(rem)
-                bar_ratio = 0.0 if rem <= 0 else min(1.0, (rem / 86400.0) / 30.0)
+                bar_ratio = 0.0 if rem <= 0 else round(min(1.0, (rem / 86400.0) / 30.0), 3)
                 bar_col = core.days_bar_color(rem)
             else:
                 text = "—"
@@ -668,8 +705,16 @@ class QuotaBackend:
                             else core.TEXT_DIM)
                 bar_ratio = 0.0
                 bar_col = core.RED if text_col == core.RED_TEXT else core.BAR_TRACK
+            name = (it.get("name") or "未命名").strip()
+            ring_ratio = 0.0
+            if info.get("ok") is True:
+                st = core.item_status(it, now)
+                if st is not None:
+                    ring_ratio = round(max(0.0, min(1.0, float(st["ratio"]))), 3)
+            tip = "%s · %s" % (name, self._bar_days_text(info))
             out.append({"text": text, "text_col": text_col, "dot": dot,
-                        "bar_ratio": bar_ratio, "bar_col": bar_col})
+                        "bar_ratio": bar_ratio, "bar_col": bar_col,
+                        "name": name, "ring_ratio": ring_ratio, "tip": tip})
         return out
 
     # ------------------------------------------------------------------
@@ -765,6 +810,8 @@ class QuotaBackend:
                     "key": key,
                     "state": states.get(key, "offline"),
                     "working": working,
+                    "show_activity": key in visible_names,
+                    "activity_detail": (activity.get(key) or {}).get("detail") or "",
                     "indices": list(indices),
                     "first_index": indices[0],
                     "dot": dot,
@@ -886,8 +933,9 @@ class QuotaBackend:
                 name = item.get("name") or "未命名"
                 if len(name) > 14:
                     name = name[:13] + "…"
+                is_token = self._is_token_plan_item(item)
                 days_col = core.days_text_color(info.get("remaining"))
-                right_txt = self._bar_days_text(info)
+                right_txt = self._bar_days_text(info, is_token=is_token)
                 if info.get("ok") is None:
                     right_txt, days_col = "—", core.TEXT_DIM
                 elif info.get("ok") == "na":
@@ -898,15 +946,98 @@ class QuotaBackend:
                 if right_txt.endswith(" 重置"):
                     right_txt = right_txt[:-3]
                     suffix = "重置"
+                elif right_txt.endswith(" 到期"):
+                    right_txt = right_txt[:-3]
+                    suffix = "到期"
                 bar_col = core.days_bar_color(info.get("remaining"))
                 if info.get("ok") is None:
                     bar_col = core.TEXT_DIM
                 elif info.get("ok") is False:
                     bar_col = core.RED
+                kind = info.get("kind") or ""
+                ok_val = info.get("ok")
+                when = info.get("when")
+                rem_val = info.get("remaining")
+                live_ratio = None
+                st_bar = None
+                if item.get("type") == "live":
+                    lp_ok, lp_ratio, _lp_r, _lp_e, _lp_d, _lp_c = self._live_parts(item, now)
+                    if lp_ok is True and isinstance(lp_ratio, (int, float)):
+                        live_ratio = max(0.0, min(1.0, float(lp_ratio)))
+                else:
+                    st_bar = core.item_status(item, now)
+                    if st_bar is not None and rem_val is None:
+                        rem_val = st_bar["remaining"]
+                if kind == "live":
+                    ring_ratio = (round(live_ratio, 4)
+                                  if isinstance(live_ratio, (int, float)) else None)
+                    ring_col = (core.status_color(live_ratio)
+                                if (ok_val is True and live_ratio is not None)
+                                else (core.RED if ok_val is False else core.TEXT_DIM))
+                    ring_center = self._pct_text(live_ratio) if ok_val is True else "—"
+                    ring_center_col = info.get("quota_col") or core.TEXT_DIM
+                    if ok_val is None:
+                        ring_sub = "读取中"
+                    elif ok_val == "na":
+                        ring_sub = "无限制"
+                    elif ok_val is False:
+                        ring_sub = "获取失败"
+                    elif info.get("stale"):
+                        ring_sub = "待更新"
+                    else:
+                        mk = str(item.get("match") or "").lower()
+                        if mk in ("month", "6/1"):
+                            ring_sub = "月额度"
+                        elif mk in ("week", "weekly", "secondary"):
+                            ring_sub = "周额度"
+                        elif mk in ("5h", "primary", "3/5"):
+                            ring_sub = "5h额度"
+                        else:
+                            ring_sub = "余量"
+                    if when is not None:
+                        ring_foot_k = "到期" if is_token else "重置"
+                        ring_foot_v = (("%d天 · %s" % (int(rem_val // 86400), when.strftime("%m-%d")))
+                                       if (rem_val is not None and rem_val >= 86400)
+                                       else when.strftime("%m-%d %H:%M"))
+                    else:
+                        ring_foot_k = "窗口"
+                        ring_foot_v = info.get("extra") or "滚动"
+                else:
+                    ring_ratio = (round(max(0.0, min(1.0, float(st_bar["ratio"]))), 4)
+                                  if st_bar is not None else None)
+                    ring_col = bar_col
+                    if ok_val is True and rem_val is not None:
+                        if rem_val <= 0:
+                            ring_center = "到期"
+                        elif rem_val >= 86400:
+                            ring_center = "%d天" % int(rem_val // 86400)
+                        elif rem_val >= 3600:
+                            ring_center = "%dh" % int(rem_val // 3600)
+                        else:
+                            ring_center = "%dm" % max(1, int(rem_val // 60))
+                    elif ok_val is False:
+                        ring_center = "待设"
+                    else:
+                        ring_center = "—"
+                    ring_center_col = days_col
+                    if kind == "deadline":
+                        if ok_val is True and rem_val is not None and rem_val <= 0:
+                            ring_sub = "已到期"
+                        elif ok_val is True:
+                            ring_sub = "剩余"
+                        else:
+                            ring_sub = "待设置"
+                        ring_foot_k = "到期"
+                        ring_foot_v = when.strftime("%Y-%m-%d") if when is not None else "待设置"
+                    else:
+                        ring_sub = "剩余" if ok_val is True else "待设置"
+                        ring_foot_k = "到期" if is_token else "重置"
+                        ring_foot_v = when.strftime("%m-%d") if when is not None else "待设置"
                 bars.append({
                     "index": idx, "name": name, "dot": dot,
-                    "kind": info.get("kind") or "",
-                    "is_token": self._is_token_plan_item(item),
+                    "kind": kind,
+                    "ok": ok_val,
+                    "is_token": is_token,
                     "quota": info.get("quota") or "",
                     "quota_col": info.get("quota_col") or core.TEXT_DIM,
                     "stale": bool(info.get("stale")),
@@ -916,19 +1047,35 @@ class QuotaBackend:
                     "rows": [round(max(0.0, min(1.0, float(r))), 4) for r in rows],
                     "bar_h": int(bar_h), "bar_gap": int(bar_gap),
                     "bar_col": bar_col,
+                    "ring_ratio": ring_ratio,
+                    "ring_col": ring_col,
+                    "ring_center": ring_center,
+                    "ring_center_col": ring_center_col,
+                    "ring_sub": ring_sub,
+                    "ring_foot_k": ring_foot_k,
+                    "ring_foot_v": ring_foot_v,
                 })
 
+            ring_by_key = {r["key"]: r for r in rings}
             peek_rings = {}
             for key in core.RING_ORDER:
                 ratio = self._tool_outer_ratio(key, ring_groups, now)
                 col = core.status_color(ratio) if ratio is not None else None
+                r_obj = ring_by_key.get(key)
+                r_err = bool(r_obj and r_obj.get("error") and ratio is None)
+                r_err_tip = (r_obj.get("error") or "") if r_obj else ""
                 peek_rings[key] = {
-                    "ratio": ratio,
+                    "ratio": round(ratio, 3) if ratio is not None else None,
                     "col": col or core.RING_TRACK,
                     "hl_col": self._mix_hl(col, 0.25) if col else core.RING_TRACK,
                     "working": states.get(key) == "working",
+                    "error": r_err,
+                    "error_tip": r_err_tip,
                 }
             token_txt, token_col, token_ratio, token_bar_col = self._peek_token_summary(now)
+            tok_bar = next((b for b in bars if b.get("is_token")), None)
+            tok_err = bool(tok_bar and tok_bar.get("ok") is False)
+            tok_err_tip = (tok_bar.get("error") or "") if tok_bar else ""
             deadlines = self._peek_deadline_summaries(now)
 
             sources_meta = {}
@@ -963,8 +1110,17 @@ class QuotaBackend:
                     "dsh_badge": dsh_badge,
                     "dsh_col": dsh_col,
                     "dsh_tip": dsh_tip,
+                    "zcode_badge": "高峰" if glm_peak else "5折",
+                    "zcode_peak": bool(glm_peak),
+                    "zcode_col": glm_col,
+                    "zcode_tip": glm_tip,
                     "token": {"txt": token_txt, "col": token_col,
-                              "ratio": token_ratio, "bar_col": token_bar_col},
+                              "ratio": token_ratio, "bar_col": token_bar_col,
+                              "error": tok_err, "error_tip": tok_err_tip,
+                              "ring_col": (core.status_color(token_ratio)
+                                           if token_ratio is not None
+                                           else (core.RED if token_col == core.RED_TEXT
+                                                 else core.RING_TRACK))},
                     "deadlines": deadlines,
                 },
                 "live": {

@@ -384,8 +384,8 @@ LIVE_FETCHERS = {
 }
 
 _TRANSIENT_HINTS = ("urlopen error", "ssl", "eof", "timed out", "timeout",
-                    "connection", "remote end closed", "429", "500", "502",
-                    "503", "504")
+                    "connection", "remote end closed", "remotedisconnected",
+                    "reset", "winerror", "403", "429", "500", "502", "503", "504")
 
 
 def is_transient_error(msg):

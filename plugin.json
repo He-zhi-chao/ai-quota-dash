@@ -1,7 +1,7 @@
 {
   "name": "ai-quota-dashboard",
   "displayName": "AI 额度与智能体看板",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Query real-time AI coding quotas (Codex, Antigravity, ZCode, Token Plan), check DeepSeek/ZCode 50% off-peak pricing, inspect installed local AI agent activity (including Claude), manage subscription deadlines, and launch the desktop HUD.",
   "logo": "assets/logo.png",
   "suggestedPrompts": [

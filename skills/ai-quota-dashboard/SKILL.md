@@ -11,7 +11,7 @@ description: >-
 
 # AI 额度与智能体看板（ai-quota-dashboard）
 
-优先调用已挂载的 **`ai-quota-dashboard` MCP 工具**；如果当前环境未挂载 MCP 服务，再回退到命令行 `python cli.py ... --json`。
+优先调用已挂载的 **`ai-quota-dashboard` MCP 工具**；如果当前环境未挂载 MCP 服务，再回退到命令行 `python cli.py --json <subcommand>`。
 
 ## 1. MCP 工具清单（优先使用）
 
@@ -28,19 +28,19 @@ description: >-
 ## 2. 无 MCP 时的 CLI 回退
 
 ```bash
-python cli.py quota --json
-python cli.py quota --no-live --json
-python cli.py activity --json
-python cli.py activity --all --json
-python cli.py peak --json
-python cli.py items list --json
-python cli.py items add --name "Cursor" --type deadline --due "2027-06-01 00:00" --json
-python cli.py items update --name "Cursor" --fields '{"due":"2027-07-01 00:00"}' --json
-python cli.py items remove --name "Cursor" --json
-python cli.py launch --json
+python cli.py --json quota
+python cli.py --json quota --no-live
+python cli.py --json activity
+python cli.py --json activity --all
+python cli.py --json peak
+python cli.py --json items list
+python cli.py --json items add --name "Cursor" --type deadline --due "2027-06-01 00:00"
+python cli.py --json items update --name "Cursor" --fields '{"due":"2027-07-01 00:00"}'
+python cli.py --json items remove --name "Cursor"
+python cli.py --json launch
 ```
 
-> 若通过全局 Skill 目录调用，请先切换到 `ai-quota-dashboard` 项目目录或传入 `--data <data.json路径>`。
+> 若通过全局 Skill 目录（`~/.agents/skills/ai-quota-dashboard/`）调用，请先读取同目录下的 `LOCAL_PATH.txt` 获取本机真实的 `cli.py` 与 `data.json` 路径，再执行上述命令或传入 `--data <data.json路径>`。
 
 ## 3. 安全边界
 

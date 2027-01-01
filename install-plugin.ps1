@@ -1,8 +1,9 @@
-param(
+﻿param(
     [ValidateSet('antigravity', 'skills', 'all')]
     [string]$Target = 'antigravity',
     [switch]$Uninstall,
-    [string]$PythonExe = ''
+    [string]$PythonExe = '',
+    [string]$DataFile = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,7 +67,15 @@ if ($Uninstall) {
 }
 
 $PyPath = Resolve-PythonExe -Hint $PythonExe
-$DataPath = Join-Path $RepoRoot 'data.json'
+if ($DataFile) {
+    $DataPath = [System.IO.Path]::GetFullPath($DataFile)
+} elseif (Test-Path (Join-Path $RepoRoot 'data.json')) {
+    $DataPath = Join-Path $RepoRoot 'data.json'
+} elseif (Test-Path (Join-Path $RepoRoot 'dist\data.json')) {
+    $DataPath = Join-Path $RepoRoot 'dist\data.json'
+} else {
+    $DataPath = Join-Path $RepoRoot 'data.json'
+}
 
 if ($Target -eq 'antigravity' -or $Target -eq 'all') {
     New-Item -ItemType Directory -Force -Path $AgyPluginDir | Out-Null
@@ -104,6 +113,7 @@ if ($Target -eq 'antigravity' -or $Target -eq 'all') {
     Write-Output "Installed Antigravity plugin: $AgyPluginDir"
     Write-Output "  python: $PyPath"
     Write-Output "  data:   $DataPath"
+    Write-Output "  next:   Restart/refresh Antigravity and confirm 'AI 额度与智能体看板' is enabled in Plugins/Customizations."
 }
 
 if ($Target -eq 'skills' -or $Target -eq 'all') {

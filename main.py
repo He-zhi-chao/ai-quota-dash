@@ -22,6 +22,9 @@ import threading
 import time
 from datetime import datetime
 
+# 必须在导入 webview / 创建 WebView2 前设置，消除 Chromium 初始白色缓冲
+os.environ.setdefault("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "00000000")
+
 import webview
 
 import backend as backend_mod
@@ -145,6 +148,7 @@ class LiquidGlassApp:
         self._is_topmost = None
         self._rect = None  # 当前物理像素矩形 (x, y, w, h)
         self._modal_override_h = None
+        self._startup_refreshed = False
 
         # 托盘组件引用（避免 GC）
         self._tray_icon = None
@@ -423,6 +427,7 @@ class LiquidGlassApp:
         else:
             core.clear_window_region(self.hwnd)
             core.set_dwm_corner(self.hwnd, 2)
+        core.dwm_set_int(self.hwnd, core.DWMWA_SYSTEMBACKDROP_TYPE, core.DWMSBT_NONE)
         core.dwm_set_int(self.hwnd, core.DWMWA_USE_IMMERSIVE_DARK_MODE, 1)
 
     def _sync_child_bounds_ui(self, w, h):
@@ -441,12 +446,14 @@ class LiquidGlassApp:
             if not self.hwnd:
                 return
             if self._is_topmost is None or bool(self._is_topmost) != bool(want_top):
-                core.set_window_rect(self.hwnd, x, y, w, h, insert_after=bool(want_top))
+                core.set_window_rect(self.hwnd, x, y, w, h, insert_after=bool(want_top), frame_changed=True)
                 self._is_topmost = bool(want_top)
             else:
-                core.set_window_rect(self.hwnd, x, y, w, h, insert_after=None)
+                core.set_window_rect(self.hwnd, x, y, w, h, insert_after=None, frame_changed=True)
             self._sync_child_bounds_ui(w, h)
             self._apply_stage_region_ui(w, h)
+            self._apply_native_material_ui()
+            core.invalidate_hwnd(self.hwnd)
             core.invalidate_hwnd(self.wv_hwnd)
 
         self._run_on_ui(_do, sync=False)
@@ -512,11 +519,13 @@ class LiquidGlassApp:
             width=w_dip, height=h_dip, x=x_dip, y=y_dip,
             frameless=True, transparent=True, resizable=False,
             shadow=False,
+            background_color="#000000",
             on_top=bool(self._want_topmost()),
             text_select=False, zoomable=False, draggable=False,
             min_size=(1, 1),
         )
         self.window.events.before_show += self._on_before_show
+        self.window.events.shown += self._on_shown
         self.window.events.loaded += self._on_loaded
         self.window.events.closing += self._on_closing
         self.window.events.closed += self._on_closed
@@ -677,14 +686,20 @@ class LiquidGlassApp:
                 pass
             form.BackColor = Color.FromArgb(0, 0, 0)
             form.webview.DefaultBackgroundColor = Color.FromArgb(0, 0, 0, 0)
+            try:
+                from Microsoft.Win32 import SystemEvents
+                SystemEvents.UserPreferenceChanged -= form.on_system_theme_changed
+            except Exception:
+                pass
             want_top = bool(self._want_topmost())
             form.TopMost = want_top
             self._is_topmost = want_top
-            self._apply_native_material_ui()
             x, y, w, h = self._rect
-            core.set_window_rect(self.hwnd, x, y, w, h, insert_after=want_top)
+            core.set_window_rect(self.hwnd, x, y, w, h, insert_after=want_top,
+                                 show=False, frame_changed=True)
             self._sync_child_bounds_ui(w, h)
             self._apply_stage_region_ui(w, h)
+            self._apply_native_material_ui()
             if self.backend.hide_taskbar:
                 core.set_toolwindow_style(self.hwnd, True)
             self._setup_tray_ui(form)
@@ -709,6 +724,67 @@ class LiquidGlassApp:
 
         self._run_on_ui(apply, sync=True)
 
+    def _refresh_composition_ui(self, force_nudge=False):
+        """在 UI 线程强制刷新透明底色、DWM Acrylic 与 WebView2 子窗口合成层。"""
+        if self.closing or self.dragging or self.resizing is not None:
+            return
+        form = self.form
+        if form is None or not self.hwnd:
+            return
+        try:
+            if form.IsDisposed or not form.IsHandleCreated:
+                return
+            from System.Drawing import Color
+            self.hwnd = form.Handle.ToInt32()
+            form.BackColor = Color.FromArgb(0, 0, 0)
+            form.webview.DefaultBackgroundColor = Color.FromArgb(0, 0, 0, 0)
+            self.wv_hwnd = form.webview.Handle.ToInt32()
+        except Exception:
+            pass
+        rect = self._rect
+        if not rect:
+            return
+        x, y, w, h = rect
+        if force_nudge and w > 1 and h > 1:
+            core.set_window_rect(self.hwnd, x, y, w + 1, h, insert_after=None, show=True)
+            self._sync_child_bounds_ui(w + 1, h)
+            core.set_window_rect(self.hwnd, x, y, w, h, insert_after=None,
+                                 show=True, frame_changed=True)
+            self._sync_child_bounds_ui(w, h)
+        self._apply_stage_region_ui(w, h)
+        self._apply_native_material_ui()
+        core.invalidate_hwnd(self.hwnd)
+        core.invalidate_hwnd(self.wv_hwnd)
+        try:
+            form.webview.Invalidate(True)
+            form.webview.Update()
+        except Exception:
+            pass
+
+    def _schedule_startup_composition_refresh(self):
+        with self._lock:
+            if self._startup_refreshed:
+                return
+            self._startup_refreshed = True
+
+        def _worker():
+            for delay in (0.18, 0.37):
+                time.sleep(delay)
+                if self.closing:
+                    return
+                if not self.dragging and self.resizing is None:
+                    self._run_on_ui(lambda: self._refresh_composition_ui(force_nudge=True),
+                                    sync=False)
+
+        threading.Thread(target=_worker, daemon=True, name="qt-dwm-refresh").start()
+
+    def _on_shown(self, *_args):
+        try:
+            self._run_on_ui(lambda: self._refresh_composition_ui(force_nudge=True),
+                            sync=False)
+        except Exception:
+            self._log_exc("shown")
+
     def _on_loaded(self, window):
         try:
             if self.form is None and getattr(window, "native", None) is not None:
@@ -716,8 +792,9 @@ class LiquidGlassApp:
             if self.hwnd is None and self.form is not None:
                 self.hwnd = self.form.Handle.ToInt32()
             self._ensure_transparent_host()
-            self._apply_native_material()
             self._apply_geometry()
+            self._run_on_ui(lambda: self._refresh_composition_ui(force_nudge=True),
+                            sync=False)
             self._start_ticker()
         except Exception:
             self._log_exc("loaded")
@@ -775,6 +852,7 @@ class LiquidGlassApp:
     def api_ready(self):
         self._page_ready = True
         self._dirty = False
+        self._schedule_startup_composition_refresh()
         return self.state_payload(include_settings=True)
 
     def _push_state(self):

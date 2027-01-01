@@ -209,6 +209,7 @@ def apply_dwm_glass(hwnd, enabled, corner=2):
     if sys.platform != "win32" or not hwnd:
         return False
     try:
+        dwm_set_int(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE)
         dwm_set_int(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1)
         dwm_set_int(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, int(corner))
         if not enabled:
@@ -322,7 +323,7 @@ def mouse_down():
         return False
 
 
-def set_window_rect(hwnd, x, y, w, h, insert_after=None):
+def set_window_rect(hwnd, x, y, w, h, insert_after=None, show=True, frame_changed=False):
     """SetWindowPos 封装：insert_after 为 None 保持 Z 序，True/-1 置顶，False/-2 取消置顶。"""
     if sys.platform != "win32" or not hwnd:
         return
@@ -330,12 +331,17 @@ def set_window_rect(hwnd, x, y, w, h, insert_after=None):
         user32 = ctypes.windll.user32
         SWP_NOZORDER = 0x0004
         SWP_NOACTIVATE = 0x0010
+        SWP_FRAMECHANGED = 0x0020
         SWP_SHOWWINDOW = 0x0040
         user32.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p,
                                         ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                         ctypes.c_int, ctypes.c_uint]
         user32.SetWindowPos.restype = wintypes.BOOL
-        flags = SWP_NOACTIVATE | SWP_SHOWWINDOW
+        flags = SWP_NOACTIVATE
+        if show:
+            flags |= SWP_SHOWWINDOW
+        if frame_changed:
+            flags |= SWP_FRAMECHANGED
         if insert_after is None:
             flags |= SWP_NOZORDER
             after = None

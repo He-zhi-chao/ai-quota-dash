@@ -13,7 +13,7 @@ import sys
 import cli
 
 SERVER_NAME = "ai-quota-dashboard"
-SERVER_VERSION = "2.1.0"
+SERVER_VERSION = "2.2.0"
 SUPPORTED_PROTOCOLS = ("2025-03-26", "2024-11-05")
 
 TOOLS = [

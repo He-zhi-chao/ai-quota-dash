@@ -2,7 +2,7 @@
 
 ![预览图](docs/preview.png)
 
-Windows 桌面悬浮看板（窗口标题与标题栏均为「仪表盘」），集中展示 AI 工具实时活跃状态、各平台额度与重置/到期时间。自上而下四层：**实时活跃状态栏** → **三大主力双同心环** → **其余 AI 横向卡片（默认空）** → **底部统一条形区（Token Plan + 订阅到期）**。
+Windows 桌面悬浮看板（窗口标题与标题栏均为「仪表盘」），集中展示 AI 工具实时活跃状态、各平台额度与重置/到期时间。自 **v2.2.0** 起，v2 液态玻璃版采用**统一极简圆环瓷砖网格**（主力双/单同心环 + 订阅 30 天同心多环 + 伴随工具紧凑状态环小瓷砖），收起态灵动岛与侧边 HUD 同样统一为带环心圆点的纯圆环小瓷砖；经典 Tk 版（`quota_timer.py`）保留原四层条形布局。
 
 核心特性：
 
@@ -20,6 +20,13 @@ Windows 桌面悬浮看板（窗口标题与标题栏均为「仪表盘」），
 - **低开销刷新**：v2 前端由后端每秒推送一次紧凑状态快照（仅变化时立即推送），CSS 过渡与 SVG 发光全部 GPU 合成；v1 经典 Tk 版（`quota_timer.py`）仍保留并可独立运行
 
 ## 更新说明
+
+### v2.2.0
+
+- **统一极简圆环瓷砖网格与柔和翡翠绿视觉**：主界面三排全部统一为圆环瓷砖（主力双/单同心环 + 订阅 30 天同心多环 + `DSH / Gemini / TRAE / Claude` 58px 紧凑状态环小瓷砖）；绿色系收敛为柔和翡翠绿 `#2fd17e`，有效进度弧叠加两层同色 `drop-shadow` 光学微光，报错卡片增加暗红边框、顶部淡红内光与右上角一键重试按钮
+- **灵动岛与侧边 HUD 全面重构为纯圆环小瓷砖**：所有圆环统一配备环心小圆点（工作态同色呼吸点、正常态同色实心点、报错态暗红点、离线态淡灰点）；`DSH` 与 `ZCode` 的 `5折 / 高峰` 角标轻贴在圆环右上角；主次环径区分（顶部 26px / 23px，侧边 22px / 19px），提亮待命态（`idle`）白色，暗红环区分报错项，外露边叠加金属倒角高光与工作态翡翠绿呼吸光学灯丝
+- **稳定性与细节修复**：修复 Windows 浅色主题下冷启动白框闪现；修复订阅 `<30` 天时 `bar_ratio` 每秒浮点变化导致灵动岛工作态旋转动画“只转半圈”即被重置的 Bug（后端 3 位小数稳态 + 前端 `patchDockDom` 原地增量更新）；修复展开态订阅卡片因重试按钮 SVG 抢占选择器导致圆环不显示的 Bug；扩展临时网络错误短退避自动重试；`Token Plan` 底部与 CLI/MCP 文案统一为「到期」
+- **插件安装体验与文档完善**：新增双击安装脚本 `安装插件.bat`，`install-plugin.ps1` 新增 `-DataFile` 并自动识别 `dist/data.json`（兼容绿色 EXE 用户）；版本同步升级为 `2.2.0`，补充完整的多客户端插件接入、对话示例、工具参数与排查指南
 
 ### v2.1.0
 
@@ -86,7 +93,10 @@ python main.py
 pip install -r requirements.txt
 pip install -r requirements-build.txt
 pyinstaller --noconfirm --onefile --windowed --name Dashboard --icon=app.ico ^
-  --add-data "ui;ui" --collect-all webview --collect-all pythonnet --collect-all clr_loader --hidden-import clr main.py
+  --add-data "ui;ui" --collect-all webview --collect-all pythonnet --collect-all clr_loader --hidden-import clr ^
+  --exclude-module tkinter --exclude-module _tkinter --exclude-module PIL ^
+  --exclude-module numpy --exclude-module cryptography --exclude-module pytest ^
+  --exclude-module scipy --exclude-module matplotlib --exclude-module pandas main.py
 ```
 
 也可以直接双击 `build.bat`：
@@ -310,14 +320,16 @@ pyinstaller --noconfirm --onefile --windowed --name Dashboard --icon=app.ico ^
 ├─ .claude-plugin/plugin.json  # Claude Code 兼容插件清单（配合 .mcp.json）
 ├─ skills/ai-quota-dashboard/  # 通用 Agent Skill（SKILL.md）
 ├─ rules/AGENTS.md             # 插件级精简安全规则
-├─ install-plugin.ps1          # 一键安装/卸载到 Antigravity 插件目录与 ~/.agents/skills/
-├─ main.py                     # v2.0 入口：pywebview 窗口 / 高 DPI / 系统托盘 / 单实例 / Win32 拖拽缩放吸附 / JS API 桥接
-├─ backend.py                  # v2.0 后端服务：并发额度拉取、原子写盘、错误透传与增量视图快照
+├─ install-plugin.ps1          # 一键安装/卸载到 Antigravity 插件目录与 ~/.agents/skills/（支持 -DataFile）
+├─ 安装插件.bat                # 双击一键安装 Antigravity 插件 + 通用 Skill（包装 install-plugin.ps1）
+├─ main.py                     # v2 入口：pywebview 窗口 / 高 DPI / 系统托盘 / 单实例 / Win32 拖拽缩放吸附 / JS API 桥接
+├─ backend.py                  # v2 后端服务：并发额度拉取、原子写盘、错误透传与增量视图快照
 ├─ ui/
-│  └─ index.html               # 单文件 HTML/CSS/JS 液态玻璃前端（增量 DOM 更新、自定义右键菜单、手动刷新）
+│  └─ index.html               # 单文件 HTML/CSS/JS 液态玻璃前端（统一圆环瓷砖、原地增量更新、自定义右键菜单）
 ├─ tests/
 │  ├─ test_core.py             # 核心时间规则、迁移、原子写盘、跨午夜日志与竞态容错单测
-│  └─ test_backend.py          # 并发增量推送、stale 错误保留、无 Tk/PIL 依赖约束测试
+│  ├─ test_backend.py          # 并发增量推送、stale 错误保留、退避重试、稳态快照与无 Tk/PIL 约束测试
+│  └─ test_agent_plugin.py     # 智能体插件清单、Stdio MCP 端到端与 CLI JSON 端到端测试
 ├─ quota_timer.py              # v1.2.0 经典 Tk 版主程序（复用 core 包；依赖 tkinter，可选 Pillow）
 ├─ app.ico                     # 应用图标（运行时窗口 / 任务栏图标 + EXE 图标）
 ├─ build.bat                   # Windows 一键瘦身打包脚本 → dist/Dashboard.exe（排除 Tk/PIL/numpy 等）
@@ -344,44 +356,112 @@ pyinstaller --noconfirm --onefile --windowed --name Dashboard --icon=app.ico ^
 
 ## 作为智能体插件 / 技能安装与调用
 
-项目已提供零第三方依赖的 **MCP Stdio Server + 通用 Skill + CLI**，可直接被 Antigravity、Claude Code 及支持 `SKILL.md` / MCP 的智能体安装和调用：
+项目已提供零第三方依赖的 **MCP Stdio Server + 通用 Skill + CLI**，可直接被 Antigravity、Claude Code、Codex、Cursor、Windsurf 及其他支持 `SKILL.md` 或 MCP 的智能体安装和调用。
 
-### 一键安装到本机（Windows）
+### 前置条件
+
+- Windows 10 / 11 + **Python 3.10+**（`mcp_server.py` 与 `cli.py` 仅依赖 Python 标准库，无需额外 `pip install`；若需源码启动桌面窗口才需 `pip install -r requirements.txt`）
+
+### 安装方式（按客户端选择）
+
+#### 1. Antigravity（推荐，一键安装）
+
+- **最简方式**：直接双击仓库根目录的 **`安装插件.bat`**（自动同时安装 Antigravity 全局插件与 `~/.agents/skills/` 通用技能）。
+- **命令行方式**（支持自定义参数与卸载）：
 
 ```powershell
-# 安装 Antigravity 全局插件 + ~/.agents/skills/ 通用技能
+# 同时安装 Antigravity 全局插件 + ~/.agents/skills/ 通用技能
 powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all
 
-# 仅安装 Antigravity 插件 / 或卸载
+# 仅安装 Antigravity 插件，或仅安装通用 Skill
 powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target antigravity
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target skills
+
+# 若你使用绿色版 EXE（数据在别处）或自定义 Python 路径，可显式指定
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all -DataFile "D:\path\to\dist\data.json" -PythonExe "D:\path\to\python.exe"
+
+# 卸载
 powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Target all -Uninstall
 ```
 
-### 暴露的 7 个 MCP 工具
+安装完成后，**重启或刷新 Antigravity**，并在 **Plugins / Customizations** 页面确认「AI 额度与智能体看板」处于启用状态即可开始对话调用。
 
-| 工具名 | 作用 |
-| --- | --- |
-| `get_quota_summary` | 并发查询实时剩余额度、重置倒计时与订阅到期进度 |
-| `get_agent_activity` | 纯只读检测本机 7 个智能体安装状态与三态（`working` / `idle` / `offline`） |
-| `get_peak_pricing` | 查询北京时间（UTC+8）下 DeepSeek 与 ZCode 峰谷 5 折状态 |
-| `list_items` | 列出 `data.json` 全部条目（含 0-based 索引） |
-| `add_item` | 添加 `deadline` / `cycle` / `live` 条目（原子写入） |
-| `update_or_remove_item` | 更新、删除或移动条目顺序（原子写入） |
-| `launch_dashboard` | 后台启动或聚焦 Windows 桌面「仪表盘」悬浮窗 |
+#### 2. Claude Code
+
+仓库已内置 `.claude-plugin/plugin.json` 与 `.mcp.json`（使用 `${CLAUDE_PLUGIN_ROOT}/mcp_server.py`），直接以插件目录加载即可：
+
+```bash
+claude --plugin-dir "D:/path/to/ai-quota-dash"
+```
+
+#### 3. Codex / Cursor / Windsurf / 其他 MCP 或 Skill 客户端
+
+在客户端的 MCP 配置文件中添加如下 `mcpServers` 条目（将路径替换为你的实际路径）：
+
+```json
+{
+  "mcpServers": {
+    "ai-quota-dashboard": {
+      "command": "python",
+      "args": ["D:/path/to/ai-quota-dash/mcp_server.py"],
+      "env": {
+        "AI_QUOTA_DATA_FILE": "D:/path/to/ai-quota-dash/data.json",
+        "AI_QUOTA_APP_ROOT": "D:/path/to/ai-quota-dash"
+      }
+    }
+  }
+}
+```
+
+若客户端不支持 MCP 而仅支持 `SKILL.md` 通用技能，可运行 `install-plugin.ps1 -Target skills` 安装到 `~/.agents/skills/ai-quota-dashboard/`（目录内会自动写入 `LOCAL_PATH.txt`，智能体会据此调用本机 `cli.py`）。
+
+### 在对话中怎么用（自然语言示例）
+
+启用插件后无需记命令，直接对智能体提问即可自动路由：
+
+- 「查一下我现在的 Codex、Antigravity、ZCode 和 Token Plan 剩余额度」
+- 「现在北京时间是 DeepSeek / ZCode 的 5 折低谷期吗？下次切换是什么时候？」
+- 「看看本机安装了哪些智能体工具、哪些正在干活？」
+- 「帮我把订阅 `Cursor`（2027-06-01 到期）加到看板里」/「把 `IPRoyal` 到期日改成 `2027-03-01 10:00`」
+- 「帮我打开桌面仪表盘」
+
+### 暴露的 7 个 MCP 工具与参数说明
+
+| 工具名 | 作用 | 常用参数 / 返回要点 |
+| --- | --- | --- |
+| `get_quota_summary` | 并发查询实时剩余额度、重置倒计时与订阅到期进度 | `include_live`（默认 `true`）、`timeout_sec`（默认 `12`）、`sources`（可选）；返回 `has_5h_limit`、`single_ring`、`sources_meta`、`bars`、`live_errors`、`peak_pricing` |
+| `get_agent_activity` | 纯只读检测本机 7 个智能体安装状态与三态（`working` / `idle` / `offline`） | `include_all`（默认 `false`）、`full_scan`（默认 `false`）；返回各工具 `installed`、`install_basis`、`state`、`detail`、`age_sec` |
+| `get_peak_pricing` | 查询北京时间（UTC+8）下 DeepSeek 与 ZCode 峰谷 5 折状态与下一切换时间 | 无参数；返回 `beijing_time`、`deepseek`、`zcode` |
+| `list_items` | 列出 `data.json` 全部条目（含 0-based `index` 与剩余时间计算） | 无参数 |
+| `add_item` | 添加 `deadline` / `cycle` / `live` 条目（底层原子写入） | `name`、`type`（必填）及对应字段：`due`/`start`、`cycle_value`/`cycle_unit`/`anchor`、`source`/`match` |
+| `update_or_remove_item` | 更新、删除或调整条目顺序（底层原子写入） | `action`（`update`/`delete`/`move`）、`index` 或 `name`、`fields`、`target_index` |
+| `launch_dashboard` | 后台启动或聚焦 Windows 桌面「仪表盘」悬浮窗 | 无参数；优先启动 `dist/Dashboard.exe`，其次 `pythonw main.py` |
 
 ### CLI 直接调用（无 MCP 回退）
 
 ```bash
-python cli.py quota --json
-python cli.py activity --all --json
-python cli.py peak --json
-python cli.py items list --json
-python cli.py launch --json
+python cli.py --json quota
+python cli.py --json quota --no-live
+python cli.py --json activity
+python cli.py --json activity --all
+python cli.py --json peak
+python cli.py --json items list
+python cli.py --json items add --name "Cursor" --type deadline --due "2027-06-01 00:00"
+python cli.py --json items update --name "Cursor" --fields '{"due":"2027-07-01 00:00"}'
+python cli.py --json items move --name "Cursor" --to 0
+python cli.py --json items remove --name "Cursor"
+python cli.py --json launch
 ```
 
-### Claude Code / 其他 MCP 客户端
+> `--data <data.json路径>` 与 `--json` 均需放在子命令之前（如 `python cli.py --data .\dist\data.json --json items list`）；从 `~/.agents/skills/ai-quota-dashboard/` 调用时请参考同目录下的 `LOCAL_PATH.txt`。
 
-仓库内已包含 `.claude-plugin/plugin.json` 与 `.mcp.json`（使用 `${CLAUDE_PLUGIN_ROOT}/mcp_server.py`），也可在任意 MCP 客户端中通过 Stdio 挂载 `python <仓库路径>/mcp_server.py`。
+### `data.json` 路径对齐与常见问题排查
+
+- **源码版与绿色 EXE 数据分离**：源码运行默认读写 `<仓库>/data.json`，而绿色版 `dist/Dashboard.exe` 默认读写 `<exe所在目录>/data.json`。`install-plugin.ps1` 会优先选择 `<仓库>/data.json`，若不存在则自动回退到 `<仓库>/dist/data.json`；若两者同时存在且你想让插件同步绿色版数据，安装时传入 `-DataFile ".\dist\data.json"`（或在 MCP 配置里设置 `env.AI_QUOTA_DATA_FILE`）即可。
+- **插件列表未出现或未生效**：运行完安装脚本后，重启或刷新 Antigravity，并在 Plugins / Customizations 中确认已启用「AI 额度与智能体看板」；在插件目录下重新执行 `install-plugin.ps1` 可覆盖升级。
+- **提示找不到 Python**：确认 `python --version` ≥ 3.10 且已加入 `PATH`，或安装时传入 `-PythonExe "C:\path\to\python.exe"`。
+- **`Token Plan` 显示 `AUTH:登录已过期`**：在本机重新登录 `bailian-cli` 后刷新即可，不影响其他数据源。
+- **`Antigravity` 额度显示读取失败**：该数据源依赖 Antigravity 桌面端运行产生的本地 `language_server` 会话，打开 Antigravity 桌面端后会自动恢复。
 
 ## 隐私与安全
 
@@ -406,8 +486,8 @@ python cli.py launch --json
 2. 发布新版本时打 tag 并推送，GitHub Actions 会自动在 Windows 环境用 PyInstaller 打包，并把 `dist/Dashboard.exe` 附加到对应的 GitHub Release：
 
    ```bash
-   git tag v1.1.0
-   git push origin v1.1.0
+   git tag v2.2.0
+   git push origin v2.2.0
    ```
 
    也可以在仓库 **Actions → Build Windows EXE → Run workflow** 手动触发构建，在 workflow artifacts 中下载 exe。

@@ -6,17 +6,17 @@
 <title>仪表盘</title>
 <style>
 :root{
-  --fs-lg: 14.67px;
-  --fs-md: 12.67px;
-  --fs-sm: 11.33px;
+  --fs-lg: 13.5px;
+  --fs-md: 12px;
+  --fs-sm: 11px;
   --fs-xs: 10px;
   --font-ui: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
   --font-mono: "Consolas", "Cascadia Mono", "SFMono-Regular", monospace;
-  --text-main: #f0f4f9;
-  --text-sub: #a1adbd;
-  --text-dim: #7f8a9b;
-  --green: #34e672;
-  --green-text: #4ef086;
+  --text-main: #f1f5fa;
+  --text-sub: #9aa7b8;
+  --text-dim: #6f7c8e;
+  --green: #2fd17e;
+  --green-text: #48db8e;
   --yellow: #fbbf24;
   --yellow-text: #fcd34d;
   --orange: #ff9f4d;
@@ -27,19 +27,26 @@
   --blue-text: #7dd3fc;
   --accent: #4c8dff;
   --glass-alpha: 0.36;
-  --card-bg: rgba(14, 20, 30, 0.32);
-  --card-border: rgba(255,255,255,0.075);
-  --card-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 8px 22px rgba(0,0,0,0.16);
+  --ring-size: clamp(74px, 19vh, 104px);
+  --tile-bg: rgba(255, 255, 255, 0.032);
+  --tile-bg-hover: rgba(255, 255, 255, 0.062);
+  --tile-border: rgba(255, 255, 255, 0.048);
+  --tile-border-hover: rgba(255, 255, 255, 0.115);
+  --ring-track: rgba(255, 255, 255, 0.085);
 }
 body.mode-glass{
-  --card-bg: rgba(14, 20, 30, 0.32);
-  --card-border: rgba(255,255,255,0.075);
-  --card-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 8px 22px rgba(0,0,0,0.16);
+  --tile-bg: rgba(255, 255, 255, 0.032);
+  --tile-bg-hover: rgba(255, 255, 255, 0.062);
+  --tile-border: rgba(255, 255, 255, 0.048);
+  --tile-border-hover: rgba(255, 255, 255, 0.115);
+  --ring-track: rgba(255, 255, 255, 0.085);
 }
 body.mode-matte{
-  --card-bg: #161b24;
-  --card-border: #263041;
-  --card-shadow: 0 4px 12px rgba(0,0,0,0.22);
+  --tile-bg: #151a22;
+  --tile-bg-hover: #1b222d;
+  --tile-border: #1c2430;
+  --tile-border-hover: #2b3647;
+  --ring-track: #222a36;
 }
 *{box-sizing:border-box;}
 html,body{
@@ -68,20 +75,19 @@ button{-webkit-tap-highlight-color:transparent;}
 }
 #app::before{
   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1px;z-index:90;
-  background:linear-gradient(135deg,
-    rgba(246,251,255,0.62) 0%,
-    rgba(224,238,252,0.30) 7%,
-    rgba(170,194,214,0.12) 20%,
-    rgba(130,155,175,0.035) 48%,
-    rgba(120,190,210,0.07) 78%,
-    rgba(160,226,240,0.20) 100%);
+  background:linear-gradient(138deg,
+    rgba(240,247,255,0.38) 0%,
+    rgba(218,232,246,0.16) 14%,
+    rgba(160,180,204,0.06) 44%,
+    rgba(140,165,190,0.03) 76%,
+    rgba(200,220,240,0.10) 100%);
   -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite:xor;
   mask-composite:exclude;
 }
 #app::after{
   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;
-  background:linear-gradient(150deg, rgba(214,235,255,0.055) 0%, rgba(255,255,255,0) 22%);
+  background:linear-gradient(155deg, rgba(220,236,255,0.032) 0%, rgba(255,255,255,0) 24%);
 }
 /* 液态玻璃：真正通透的深色半透玻璃（alpha 由通透度滑块 0.15 ~ 0.75 动态驱动） */
 body.mode-glass #app{
@@ -98,14 +104,94 @@ body.mode-matte #app{
 body.mode-matte #app::before,
 body.mode-matte #app::after{display:none;}
 body.edge-top.stage-peek #app,
-body.edge-top.stage-probe #app{border-radius:0 0 12px 12px;}
+body.edge-top.stage-probe #app{border-radius:0 0 14px 14px;}
 body.edge-left.stage-peek #app,
-body.edge-left.stage-probe #app{border-radius:0 12px 12px 0;}
+body.edge-left.stage-probe #app{border-radius:0 14px 14px 0;}
 body.edge-right.stage-peek #app,
-body.edge-right.stage-probe #app{border-radius:12px 0 0 12px;}
+body.edge-right.stage-probe #app{border-radius:14px 0 0 14px;}
 body.stage-probe #app{border-radius:0 0 6px 6px;}
 body.edge-left.stage-probe #app{border-radius:0 6px 6px 0;}
 body.edge-right.stage-probe #app{border-radius:6px 0 0 6px;}
+
+/* 灵动岛边缘精致金属倒角 + 光学灯丝装饰（仅 stage-peek 生效，不影响 stage-probe） */
+@keyframes dockRimPulse{
+  0%,100%{opacity:1;}
+  50%{opacity:.62;}
+}
+body.mode-matte.stage-peek #app::before,
+body.mode-matte.stage-peek #app::after{display:block;}
+body.edge-top.stage-peek #app{
+  box-shadow:
+    inset 0 -1px 0 rgba(220,238,255,.15),
+    inset 1px 0 0 rgba(220,238,255,.07),
+    inset -1px 0 0 rgba(220,238,255,.07);
+}
+body.edge-left.stage-peek #app{
+  box-shadow:
+    inset -1px 0 0 rgba(220,238,255,.15),
+    inset 0 1px 0 rgba(220,238,255,.07),
+    inset 0 -1px 0 rgba(220,238,255,.07);
+}
+body.edge-right.stage-peek #app{
+  box-shadow:
+    inset 1px 0 0 rgba(220,238,255,.15),
+    inset 0 1px 0 rgba(220,238,255,.07),
+    inset 0 -1px 0 rgba(220,238,255,.07);
+}
+body.edge-top.stage-peek #app::before{
+  background:linear-gradient(180deg, rgba(190,214,242,.08) 0%, rgba(200,224,250,.22) 52%, rgba(226,240,255,.36) 100%);
+}
+body.edge-left.stage-peek #app::before{
+  background:linear-gradient(90deg, rgba(190,214,242,.08) 0%, rgba(200,224,250,.22) 52%, rgba(226,240,255,.36) 100%);
+}
+body.edge-right.stage-peek #app::before{
+  background:linear-gradient(270deg, rgba(190,214,242,.08) 0%, rgba(200,224,250,.22) 52%, rgba(226,240,255,.36) 100%);
+}
+body.edge-top.stage-peek.has-working #app::before{
+  background:linear-gradient(180deg, rgba(190,220,245,.08) 0%, rgba(120,224,180,.24) 60%, rgba(72,219,142,.46) 100%);
+}
+body.edge-left.stage-peek.has-working #app::before{
+  background:linear-gradient(90deg, rgba(190,220,245,.08) 0%, rgba(120,224,180,.24) 60%, rgba(72,219,142,.46) 100%);
+}
+body.edge-right.stage-peek.has-working #app::before{
+  background:linear-gradient(270deg, rgba(190,220,245,.08) 0%, rgba(120,224,180,.24) 60%, rgba(72,219,142,.46) 100%);
+}
+body.edge-top.stage-peek #app::after{
+  inset:auto 0 0 0;height:10px;width:auto;z-index:91;
+  background:
+    linear-gradient(90deg, transparent 14%, rgba(218,236,255,.42) 50%, transparent 86%) bottom / 100% 1.5px no-repeat,
+    radial-gradient(ellipse 46% 100% at 50% 100%, rgba(200,226,255,.11) 0%, transparent 72%);
+}
+body.edge-top.stage-peek.has-working #app::after{
+  background:
+    linear-gradient(90deg, transparent 10%, rgba(47,209,126,.22) 26%, rgba(104,236,168,.82) 50%, rgba(47,209,126,.22) 74%, transparent 90%) bottom / 100% 1.5px no-repeat,
+    radial-gradient(ellipse 48% 100% at 50% 100%, rgba(47,209,126,.16) 0%, transparent 74%);
+  animation:dockRimPulse 3.6s ease-in-out infinite;
+}
+body.edge-left.stage-peek #app::after{
+  inset:0 0 0 auto;width:10px;height:auto;z-index:91;
+  background:
+    linear-gradient(180deg, transparent 14%, rgba(218,236,255,.42) 50%, transparent 86%) right / 1.5px 100% no-repeat,
+    radial-gradient(ellipse 100% 46% at 100% 50%, rgba(200,226,255,.11) 0%, transparent 72%);
+}
+body.edge-left.stage-peek.has-working #app::after{
+  background:
+    linear-gradient(180deg, transparent 10%, rgba(47,209,126,.22) 26%, rgba(104,236,168,.82) 50%, rgba(47,209,126,.22) 74%, transparent 90%) right / 1.5px 100% no-repeat,
+    radial-gradient(ellipse 100% 48% at 100% 50%, rgba(47,209,126,.16) 0%, transparent 74%);
+  animation:dockRimPulse 3.6s ease-in-out infinite;
+}
+body.edge-right.stage-peek #app::after{
+  inset:0 auto 0 0;width:10px;height:auto;z-index:91;
+  background:
+    linear-gradient(180deg, transparent 14%, rgba(218,236,255,.42) 50%, transparent 86%) left / 1.5px 100% no-repeat,
+    radial-gradient(ellipse 100% 46% at 0% 50%, rgba(200,226,255,.11) 0%, transparent 72%);
+}
+body.edge-right.stage-peek.has-working #app::after{
+  background:
+    linear-gradient(180deg, transparent 10%, rgba(47,209,126,.22) 26%, rgba(104,236,168,.82) 50%, rgba(47,209,126,.22) 74%, transparent 90%) left / 1.5px 100% no-repeat,
+    radial-gradient(ellipse 100% 48% at 0% 50%, rgba(47,209,126,.16) 0%, transparent 74%);
+  animation:dockRimPulse 3.6s ease-in-out infinite;
+}
 
 .view{position:absolute;inset:0;z-index:1;}
 .view-card{display:flex;flex-direction:column;border-radius:14px;overflow:hidden;}
@@ -127,252 +213,316 @@ body.edge-right #app.anim-enter{animation-name:glassInRight;}
 
 /* ---------------- 标题栏 ---------------- */
 .header{
-  height:42px;flex:0 0 42px;display:flex;align-items:center;justify-content:space-between;
+  height:38px;flex:0 0 38px;display:flex;align-items:center;justify-content:space-between;
   padding:0 6px 0 14px;position:relative;z-index:2;
 }
 .title-wrap{display:flex;align-items:center;height:100%;flex:1 1 auto;min-width:0;cursor:grab;}
 .title-wrap:active{cursor:grabbing;}
-.title{font-size:var(--fs-lg);font-weight:700;letter-spacing:.3px;color:#f5f8fc;text-shadow:0 1px 8px rgba(0,0,0,.32);white-space:nowrap;}
+.title{font-size:var(--fs-lg);font-weight:600;letter-spacing:.25px;color:#edf2f8;white-space:nowrap;}
 .header-actions{display:flex;align-items:center;gap:2px;flex:0 0 auto;}
 .icon-btn{
-  width:28px;height:26px;border:none;background:transparent;color:#9aa7b8;border-radius:8px;
+  width:26px;height:24px;border:none;background:transparent;color:#8290a3;border-radius:7px;
   display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;
-  transition:background .16s ease,color .16s ease;
+  transition:background .15s ease,color .15s ease;
 }
-.icon-btn:hover{background:rgba(255,255,255,.09);color:#f2f7ff;}
-.icon-btn.close:hover{background:rgba(255,90,95,.22);color:#ff9196;}
-.icon-btn svg{width:15px;height:15px;display:block;}
+.icon-btn:hover{background:rgba(255,255,255,.07);color:#edf3fa;}
+.icon-btn.close:hover{background:rgba(255,90,95,.18);color:#ff9196;}
+.icon-btn svg{width:14px;height:14px;display:block;}
 @keyframes spin360{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+@keyframes agentSpin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+@keyframes ledPulse{
+  0%,100%{opacity:1;box-shadow:0 0 5px rgba(47,209,126,.55);}
+  50%{opacity:.68;box-shadow:0 0 2px rgba(47,209,126,.28);}
+}
 .icon-btn.spinning svg{animation:spin360 .9s linear infinite;color:#7dd3fc;}
 .header-sep{
-  height:1px;flex:0 0 1px;margin:0 10px;
-  background:linear-gradient(90deg, transparent, rgba(255,255,255,.12) 12%, rgba(255,255,255,.05) 70%, transparent);
+  height:1px;flex:0 0 1px;margin:0 12px;
+  background:rgba(255,255,255,.06);
 }
 body.collapsed .header-sep,body.collapsed .content,body.collapsed .handles{display:none;}
 
 .content{
   flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
-  padding:7px 12px 8px;display:flex;flex-direction:column;gap:7px;
+  padding:7px 12px 8px;display:flex;flex-direction:column;gap:6px;
   scrollbar-width:none;position:relative;z-index:1;
 }
 .content::-webkit-scrollbar{display:none;}
 
-/* ---------------- 顶部三态胶囊 ---------------- */
-.activity-bar{display:flex;flex-wrap:wrap;gap:4px;align-items:center;flex:0 0 auto;}
-.cap{
-  height:24px;display:inline-flex;align-items:center;gap:5px;padding:0 9px 0 8px;
-  border-radius:8px;font-size:var(--fs-sm);line-height:1;white-space:nowrap;
-  border:1px solid transparent;flex:0 0 auto;
-  transition:background .2s ease,border-color .2s ease,box-shadow .2s ease,color .2s ease;
+/* ---------------- 统一状态指示灯 ---------------- */
+.status-led{width:5.5px;height:5.5px;border-radius:50%;flex:0 0 5.5px;box-sizing:border-box;}
+.is-working .status-led,
+.working .status-led{
+  background:#2fd17e;
+  box-shadow:0 0 5px rgba(47,209,126,.55);
+  animation:ledPulse 2.4s ease-in-out infinite;
 }
-.cap.working{
-  color:#fff;font-weight:700;
-  background:linear-gradient(180deg, rgba(52,230,114,.20), rgba(16,44,29,.55));
-  border-color:#34f57e;
-  box-shadow:0 0 10px rgba(52,245,126,.28), inset 0 0 9px rgba(52,245,126,.16);
-}
-.cap.idle{
-  color:#e2e8f0;font-weight:400;
-  background:var(--card-bg);border-color:var(--card-border);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.16);
-}
-.cap.offline{
-  color:#7b8592;font-weight:400;
-  background:rgba(10,14,22,.22);border-color:rgba(255,255,255,.05);
-}
-body.mode-matte .cap.idle{background:#161b24;border-color:#263041;box-shadow:none;}
-body.mode-matte .cap.offline{background:#12161e;border-color:#1d2430;}
-body.mode-matte .cap.working{box-shadow:inset 0 0 0 1px rgba(52,230,114,.35);}
-.cap .led{width:6px;height:6px;border-radius:50%;flex:0 0 6px;box-sizing:border-box;}
-.cap.working .led{background:#34f57e;box-shadow:0 0 6px #34f57e,0 0 12px rgba(52,245,126,.75);}
-.cap.idle .led{background:transparent;border:1.4px solid #a3b3c6;}
-.cap.offline .led{background:#3d4652;}
-.cap .cap-badge{font-size:var(--fs-sm);font-weight:400;margin-left:1px;line-height:1;}
+.is-idle .status-led,
+.idle .status-led{background:transparent;border:1.4px solid #dce6f5;box-shadow:0 0 4px rgba(220,230,245,.32);}
+.is-offline .status-led,
+.offline .status-led{background:#3d4756;}
 
-/* ---------------- 圆环卡片 ---------------- */
-.ring-row{display:flex;gap:10px;flex:1 0 138px;min-height:138px;align-items:stretch;}
-.ring-card{
-  flex:1 1 0;min-width:0;position:relative;border-radius:14px;
-  background:var(--card-bg);border:1px solid var(--card-border);
-  box-shadow:var(--card-shadow);
-  display:flex;flex-direction:column;padding:7px 8px 7px 9px;overflow:hidden;cursor:pointer;
-  transition:background .18s ease,border-color .18s ease,box-shadow .2s ease;
+/* ---------------- 统一极简圆环瓷砖网格 ---------------- */
+.ring-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit, minmax(122px, 1fr));
+  gap:8px;
+  align-items:stretch;
 }
-body.mode-glass .ring-card:hover{background:rgba(22,30,44,.42);border-color:rgba(255,255,255,.14);}
-body.mode-matte .ring-card:hover{background:#1a212d;border-color:#303c4f;}
-.ring-card.working{
-  border-color:rgba(52,230,114,.88);
-  background:linear-gradient(180deg, rgba(18,46,31,.46), rgba(9,19,15,.34));
-  box-shadow:inset 0 0 0 1px rgba(52,230,114,.32), inset 0 0 14px rgba(52,230,114,.15),
-             0 0 14px rgba(52,230,114,.14), inset 0 1px 0 rgba(255,255,255,.18);
+.primary-grid{flex:1 0 auto;}
+.secondary-grid{flex:1 0 auto;}
+.others-grid{flex:0 0 auto;}
+.section-sep{
+  height:1px;flex:0 0 1px;margin:0 2px;
+  background:rgba(255,255,255,.055);
 }
-body.mode-matte .ring-card.working{
-  background:linear-gradient(180deg, #14241c 0%, #101a16 100%);
-  box-shadow:inset 0 0 0 1px rgba(52,230,114,.32), inset 0 0 12px rgba(52,230,114,.12),
-             0 0 10px rgba(52,230,114,.10);
+
+.ring-tile{
+  min-width:0;position:relative;border-radius:12px;
+  background:var(--tile-bg);border:1px solid var(--tile-border);
+  display:flex;flex-direction:column;padding:7px 9px 6px;overflow:hidden;cursor:pointer;
+  transition:background .16s ease,border-color .16s ease;
 }
-.ring-card.working::after{
-  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
-  box-shadow:inset 0 0 0 1.5px rgba(52,230,114,.18), inset 0 0 0 3.5px rgba(52,230,114,.07);
+.ring-tile:hover{background:var(--tile-bg-hover);border-color:var(--tile-border-hover);}
+.ring-tile.is-working{
+  border-color:rgba(47,209,126,.40);
+  background:linear-gradient(180deg, rgba(47,209,126,.09) 0%, rgba(47,209,126,.015) 100%);
 }
-.ring-head{display:flex;align-items:center;gap:6px;flex:0 0 auto;min-height:18px;position:relative;z-index:1;}
-.ring-dot{width:6px;height:6px;border-radius:50%;flex:0 0 6px;}
-.ring-name{font-size:var(--fs-lg);font-weight:700;color:#f0f4f9;line-height:1;letter-spacing:.1px;white-space:nowrap;}
-.ring-badge{
-  margin-left:auto;font-size:var(--fs-sm);line-height:1;padding:3px 6px;border-radius:7px;
-  border:1px solid;cursor:default;font-weight:400;
+.ring-tile.is-working:hover{
+  border-color:rgba(47,209,126,.56);
+  background:linear-gradient(180deg, rgba(47,209,126,.12) 0%, rgba(47,209,126,.025) 100%);
 }
-.ring-badge.green{color:#4ade80;background:rgba(23,38,29,.62);border-color:#22c55e;}
-.ring-badge.red{color:#ff5a5f;background:rgba(42,26,26,.62);border-color:#9c4040;}
-.ring-wrap{flex:1 1 auto;min-height:0;position:relative;margin-top:1px;}
+body.mode-matte .ring-tile.is-working{
+  background:linear-gradient(180deg, #13221a 0%, #151a22 100%);
+}
+.ring-tile.is-error{
+  border-color:rgba(218,78,86,.42);
+  background:linear-gradient(180deg, rgba(218,78,86,.10) 0%, rgba(218,78,86,.018) 100%);
+}
+.ring-tile.is-error:hover{
+  border-color:rgba(218,78,86,.58);
+  background:linear-gradient(180deg, rgba(218,78,86,.14) 0%, rgba(218,78,86,.028) 100%);
+}
+body.mode-matte .ring-tile.is-error{
+  background:linear-gradient(180deg, #241518 0%, #151a22 100%);
+}
+
+.tile-head{
+  display:flex;align-items:center;gap:5px;flex:0 0 auto;min-height:16px;min-width:0;
+}
+.tile-name{
+  font-size:12.5px;font-weight:600;color:#f1f5fa;line-height:1.1;letter-spacing:.05px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0;
+}
+.ring-tile.is-offline .tile-name{color:#b6c2d2;}
+.tile-badge{
+  margin-left:auto;font-size:10px;line-height:1;padding:2px 5px;border-radius:5px;
+  font-weight:500;flex:0 0 auto;white-space:nowrap;cursor:default;
+}
+.tile-badge.green{color:#43d185;background:rgba(47,209,126,.12);}
+.tile-badge.red{color:#ff7b80;background:rgba(255,90,95,.14);}
+.tile-pill{
+  margin-left:auto;font-size:9.5px;line-height:1;padding:2px 5px;border-radius:5px;
+  color:var(--yellow-text);background:rgba(251,191,36,.12);flex:0 0 auto;white-space:nowrap;
+}
+.tile-retry-btn{
+  margin-left:auto;width:18px;height:18px;border:none;border-radius:5px;padding:0;
+  background:rgba(218,78,86,.12);color:#e2868b;flex:0 0 auto;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;
+  transition:background .15s ease,color .15s ease;
+}
+.tile-retry-btn:hover{background:rgba(218,78,86,.24);color:#ffb3b7;}
+.tile-retry-btn svg{width:11px;height:11px;display:block;}
+
+.tile-ring-wrap{
+  width:var(--ring-size);height:var(--ring-size);flex:0 0 auto;position:relative;margin:2px auto;
+}
 .ring-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;display:block;}
+.ring-arc{transition:stroke-dasharray .35s cubic-bezier(.33,1,.68,1);}
 .ring-center{
   position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
-  pointer-events:none;gap:2px;padding-top:2px;
+  pointer-events:none;gap:1px;padding-top:1px;
 }
-.ring-pct-out{font-family:var(--font-mono);font-weight:700;font-size:var(--fs-lg);line-height:1;letter-spacing:-.2px;}
-.ring-pct-in{font-family:var(--font-mono);font-size:var(--fs-md);line-height:1;opacity:.92;}
-.ring-lines{flex:0 0 auto;display:flex;flex-direction:column;gap:2px;padding:0 1px 1px;margin-top:2px;position:relative;z-index:1;}
-.ring-line{display:flex;align-items:baseline;justify-content:space-between;line-height:1.15;}
-.ring-line .k{font-size:var(--fs-sm);color:#9aa6b8;font-weight:400;}
-.ring-line .v{font-family:var(--font-mono);font-size:var(--fs-md);font-weight:700;letter-spacing:-.1px;}
+.ring-pct-out{
+  font-family:var(--font-mono);font-variant-numeric:tabular-nums;
+  font-weight:700;font-size:15px;line-height:1.05;letter-spacing:-.2px;
+}
+.ring-pct-out.single{font-size:16px;}
+.ring-pct-in{
+  font-family:var(--font-mono);font-variant-numeric:tabular-nums;
+  font-size:11px;line-height:1.05;opacity:.86;
+}
+.ring-pct-in.caption{
+  font-family:var(--font-ui);font-size:10px;opacity:.9;
+}
+.ring-val-main{
+  font-family:var(--font-mono);font-variant-numeric:tabular-nums;
+  font-weight:700;font-size:15px;line-height:1.05;letter-spacing:-.2px;
+}
+.ring-val-main.dual{font-size:14.5px;}
+.ring-val-main.tri{font-size:13.5px;}
+.ring-val-sub{
+  font-size:10px;line-height:1.1;color:var(--text-dim);margin-top:1px;
+  white-space:nowrap;max-width:74px;overflow:hidden;text-overflow:ellipsis;
+}
+.ring-val-sub.compact{font-size:9.5px;}
 
-/* ---------------- 其它卡片（兜底） ---------------- */
-.other-card{
-  position:relative;border-radius:12px;background:var(--card-bg);border:1px solid var(--card-border);
-  box-shadow:var(--card-shadow);
-  padding:8px 10px;cursor:pointer;margin-bottom:8px;transition:background .16s,border-color .16s;
+.tile-meta{
+  flex:0 0 auto;display:flex;flex-direction:column;gap:2px;margin-top:1px;padding:0 1px;
 }
-body.mode-glass .other-card:hover{background:rgba(22,30,44,.42);border-color:rgba(255,255,255,.14);}
-body.mode-matte .other-card:hover{background:#1a212d;border-color:#303c4f;}
-.other-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
-.other-left{display:flex;align-items:center;gap:6px;min-width:0;}
-.other-name{font-size:var(--fs-lg);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.other-dot{width:7px;height:7px;border-radius:50%;flex:0 0 7px;}
-.other-right{font-family:var(--font-mono);font-size:var(--fs-md);font-weight:700;white-space:nowrap;}
-.other-progress{height:5px;border-radius:3px;background:rgba(43,52,68,.8);margin-top:6px;overflow:hidden;}
-.other-fill{height:100%;border-radius:3px;}
-.other-bottom{display:flex;justify-content:space-between;gap:8px;margin-top:5px;font-size:var(--fs-sm);color:var(--text-sub);}
-.other-bottom .r{color:var(--text-dim);white-space:nowrap;}
-.group-rows{margin-top:4px;display:flex;flex-direction:column;gap:5px;padding-left:2px;}
-.group-row{padding-left:8px;border-left:1px solid rgba(255,255,255,.07);}
-.group-row-line{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:var(--fs-md);}
-.group-row-note{font-size:var(--fs-sm);color:var(--text-dim);margin-top:2px;}
+.tile-meta-row{
+  display:flex;align-items:baseline;justify-content:space-between;gap:4px;line-height:1.18;min-width:0;
+}
+.tile-meta-row .k{font-size:10.5px;color:var(--text-dim);font-weight:400;flex:0 0 auto;}
+.tile-meta-row .v{
+  font-family:var(--font-mono);font-variant-numeric:tabular-nums;
+  font-size:11px;font-weight:600;letter-spacing:-.15px;color:#a9b5c5;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;
+}
+.tile-meta-row .v.muted{color:#5a6575;font-family:var(--font-ui);font-weight:400;font-size:10.5px;}
 
-/* ---------------- 底部 30 天发光条 ---------------- */
-.bars-wrap{flex:0 0 auto;display:flex;flex-direction:column;gap:5px;margin-top:1px;}
-.bar-sep{height:1px;margin:0 0 3px;background:linear-gradient(90deg, transparent, rgba(255,255,255,.10) 9%, rgba(255,255,255,.04) 91%, transparent);}
-.bar-row{
-  position:relative;border-radius:9px;background:var(--card-bg);border:1px solid var(--card-border);
-  box-shadow:var(--card-shadow);
-  padding:5px 11px 6px 12px;cursor:pointer;transition:background .16s ease,border-color .16s ease;
-}
-body.mode-glass .bar-row:hover{background:rgba(22,30,44,.42);border-color:rgba(255,255,255,.14);}
-body.mode-matte .bar-row:hover{background:#1a212d;border-color:#303c4f;}
-.bar-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;line-height:1.25;}
-.bar-left{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;overflow:hidden;}
-.bar-dot{width:6px;height:6px;border-radius:50%;flex:0 0 6px;}
-.bar-name{font-size:var(--fs-lg);font-weight:700;color:#f0f4f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;}
-.bar-quota{font-size:var(--fs-md);font-weight:400;white-space:nowrap;flex:0 0 auto;margin-left:1px;}
-.bar-stale{font-size:var(--fs-sm);color:var(--yellow-text);margin-left:1px;flex:0 0 auto;}
-.bar-right{flex:0 0 auto;white-space:nowrap;text-align:right;}
-.bar-days{font-family:var(--font-mono);font-size:var(--fs-md);font-weight:700;letter-spacing:-.2px;}
-.bar-suffix{font-size:var(--fs-sm);font-weight:400;color:var(--text-sub);margin-left:3px;}
-.bar-bars{display:flex;flex-direction:column;margin-top:4px;}
-.bar-track{position:relative;width:100%;border-radius:999px;background:#212a38;}
-.bar-track::before,.bar-track::after{
-  content:"";position:absolute;top:0;bottom:0;width:1px;z-index:2;
-  background:rgba(10,13,19,.62);pointer-events:none;
-}
-.bar-track::before{left:33.333%;}
-.bar-track::after{left:66.666%;}
-.bar-fill{
-  position:absolute;left:0;top:0;bottom:0;border-radius:inherit;z-index:1;
-  background:linear-gradient(180deg,
-    color-mix(in srgb, var(--c) 80%, white) 0%,
-    var(--c) 48%,
-    color-mix(in srgb, var(--c) 82%, black) 100%);
-  transition:width .35s cubic-bezier(.33,1,.68,1);
-}
-.bar-fill::after{
-  content:"";position:absolute;left:1px;right:1px;top:50%;height:1px;
-  transform:translateY(-50%);border-radius:1px;background:rgba(255,255,255,.42);
-}
+/* 编组卡片（others group 兜底） */
+.ring-tile.group-tile{gap:5px;justify-content:flex-start;}
+.group-rows{display:flex;flex-direction:column;gap:4px;margin-top:2px;}
+.group-row{padding:3px 0 0;border-top:1px solid rgba(255,255,255,.05);}
+.group-row:first-child{border-top:none;padding-top:0;}
+.group-row-line{display:flex;align-items:baseline;justify-content:space-between;gap:6px;font-size:11px;color:#c9d4e2;}
+.group-row-line .v{font-family:var(--font-mono);font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;}
+.group-row-note{font-size:10px;color:var(--text-dim);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 
-/* ---------------- 顶边灵动岛 ---------------- */
+/* ---------------- 伴随工具紧凑状态圆环小瓷砖 ---------------- */
+.agent-strip{
+  flex:0 0 auto;display:grid;
+  grid-template-columns:repeat(auto-fit, minmax(84px, 1fr));
+  gap:8px;
+}
+.agent-tile{
+  min-width:0;height:58px;border-radius:11px;padding:6px 6px 5px;position:relative;
+  background:var(--tile-bg);border:1px solid var(--tile-border);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;
+  transition:background .16s ease,border-color .16s ease;
+}
+.agent-tile:hover{background:var(--tile-bg-hover);border-color:var(--tile-border-hover);}
+.agent-tile.is-working{
+  border-color:rgba(47,209,126,.40);
+  background:linear-gradient(180deg, rgba(47,209,126,.09) 0%, rgba(47,209,126,.015) 100%);
+}
+.agent-tile.is-working:hover{
+  border-color:rgba(47,209,126,.56);
+  background:linear-gradient(180deg, rgba(47,209,126,.12) 0%, rgba(47,209,126,.025) 100%);
+}
+body.mode-matte .agent-tile.is-working{
+  background:linear-gradient(180deg, #13221a 0%, #151a22 100%);
+}
+.agent-ring{width:24px;height:24px;flex:0 0 24px;display:block;overflow:visible;}
+.agent-ring-spin{transform-origin:50px 50px;animation:agentSpin 2.4s linear infinite;}
+.agent-ring-core{animation:ledPulse 2.4s ease-in-out infinite;}
+.agent-name{
+  font-size:11.5px;font-weight:600;color:#eef3fa;line-height:1.1;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;
+}
+.agent-tile.is-offline .agent-name{color:#8694a8;}
+.agent-tile .tile-badge{
+  position:absolute;top:5px;right:5px;margin-left:0;font-size:9.5px;padding:1.5px 4.5px;
+}
+.agent-badge{font-size:10px;font-weight:500;margin-left:1px;line-height:1;}
+
+/* ---------------- 顶边灵动岛（统一竖向圆环小瓷砖） ---------------- */
 .dock-top{
-  display:flex;align-items:center;gap:4px;height:36px;width:max-content;
-  padding:0 8px 0 10px;white-space:nowrap;font-size:var(--fs-sm);
+  display:flex;align-items:center;gap:4px;height:62px;width:max-content;
+  padding:7px 14px;white-space:nowrap;
 }
-.cap-mini{height:24px;padding:0 7px 0 4px;gap:5px;flex:0 0 auto;}
-.cap-mini .cap-name{line-height:1;white-space:nowrap;}
-.cap-mini .mini-ring{width:18px;height:18px;flex:0 0 18px;overflow:visible;}
-.dock-vsep{width:1px;height:22px;background:rgba(255,255,255,.10);margin:0 4px;flex:0 0 1px;}
-.dock-tok{display:flex;flex-direction:column;justify-content:center;gap:3px;padding:0 1px;flex:0 0 auto;}
-.dock-tok-line{display:flex;align-items:baseline;gap:3px;line-height:1;font-size:var(--fs-sm);}
-.dock-tok-lbl{color:var(--text-sub);}
-.dock-tok-val{font-family:var(--font-mono);font-weight:700;letter-spacing:-.2px;}
-.microbar{position:relative;height:2px;border-radius:999px;background:rgba(120,145,175,.22);flex:0 0 auto;}
-.microbar-fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;min-width:0;}
-.dock-div{width:1px;height:20px;background:rgba(255,255,255,.10);margin:0 3px;flex:0 0 1px;}
-.dock-entry{display:flex;flex-direction:column;justify-content:center;gap:3px;padding:0 1px;flex:0 0 auto;}
-.dock-entry-line{display:flex;align-items:center;gap:3px;line-height:1;font-size:var(--fs-sm);}
-.sub-dot{width:5.2px;height:5.2px;border-radius:50%;flex:0 0 5.2px;}
-.sub-text{font-family:var(--font-mono);font-weight:700;letter-spacing:-.2px;}
+.dock-tile{
+  position:relative;min-width:52px;height:48px;padding:4px 10px;border-radius:10px;
+  border:1px solid transparent;display:inline-flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:4px;flex:0 0 auto;
+  transition:background .16s ease,border-color .16s ease;
+}
+.dock-tile.working{
+  border-color:rgba(47,209,126,.40);
+  background:linear-gradient(180deg, rgba(47,209,126,.12), rgba(47,209,126,.02));
+}
+body.mode-matte .dock-tile.working{background:linear-gradient(180deg, #13221a, #151a22);}
+.dock-tile .mini-ring{
+  width:26px;height:26px;flex:0 0 26px;display:block;overflow:visible;
+}
+.dock-tile .dock-status-ring{
+  width:23px;height:23px;flex:0 0 23px;margin:1.5px 0;display:block;overflow:visible;
+}
+.dock-corner-badge{
+  position:absolute;top:2px;right:2px;z-index:2;font-size:8.5px;line-height:1;
+  padding:1.5px 3.5px;border-radius:4px;font-weight:500;
+  pointer-events:none;white-space:nowrap;
+}
+.dock-corner-badge.green{color:#43d185;background:rgba(16,36,26,.88);border:1px solid rgba(47,209,126,.30);}
+.dock-corner-badge.red{color:#f87171;background:rgba(42,18,20,.88);border:1px solid rgba(248,113,113,.32);}
+.dock-lbl{
+  display:inline-flex;align-items:center;gap:2px;
+  font-size:10.5px;font-weight:400;line-height:1.05;color:#cfd9e6;white-space:nowrap;
+}
+.dock-lbl.mono,.side-name.mono{
+  font-family:var(--font-mono);font-variant-numeric:tabular-nums;
+  font-weight:500;letter-spacing:-.15px;
+}
+.dock-tile.working .dock-lbl{font-weight:600;color:#eefef4;}
+.dock-tile.idle .dock-lbl,.side-ring-tile.idle .side-name,.side-status-tile.idle .side-name{color:#e6eef9;}
+.dock-tile.offline .dock-lbl{color:#778497;}
+.dock-lbl.is-err,.side-name.is-err{color:#d9787d;}
+.dock-lbl .agent-badge{font-size:9px;font-weight:500;margin-left:0;}
+.dock-vsep{width:1px;height:28px;background:rgba(255,255,255,.075);margin:0 4px;flex:0 0 1px;}
 
-/* ---------------- 侧边纵向 HUD ---------------- */
+/* ---------------- 侧边纵向 HUD（统一竖向圆环小瓷砖） ---------------- */
 .dock-side{
-  display:flex;flex-direction:column;align-items:center;width:62px;
-  padding:8px 0 7px;box-sizing:border-box;
+  display:flex;flex-direction:column;align-items:center;width:72px;
+  padding:8px 0 8px;box-sizing:border-box;gap:4px;
 }
-.dock-side.no-entries{padding-bottom:22px;}
-.side-ring-card{
-  width:48px;height:46px;border-radius:9px;flex:0 0 46px;
-  background:var(--card-bg);border:1px solid var(--card-border);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.22), 0 4px 10px rgba(0,0,0,.14);
-  display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
-  padding-top:5px;gap:2px;margin-bottom:5px;
+.dock-side.no-entries{padding-bottom:10px;}
+.side-ring-tile,.side-sub-tile{
+  width:56px;height:44px;border-radius:10px;flex:0 0 44px;
+  background:var(--tile-bg);border:1px solid var(--tile-border);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
 }
-body.mode-matte .side-ring-card{box-shadow:0 3px 8px rgba(0,0,0,.20);}
-.side-ring-card.working{
-  border-color:rgba(52,230,114,.85);
-  background:linear-gradient(180deg, rgba(20,52,35,.48), rgba(10,22,16,.34));
-  box-shadow:inset 0 0 10px rgba(52,230,114,.16), 0 0 8px rgba(52,230,114,.16), inset 0 1px 0 rgba(255,255,255,.18);
+.side-ring-tile{position:relative;}
+.side-status-tile{
+  position:relative;width:56px;height:40px;border-radius:10px;flex:0 0 40px;
+  background:var(--tile-bg);border:1px solid var(--tile-border);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
 }
-body.mode-matte .side-ring-card.working{background:linear-gradient(180deg, #14241c, #101a16);}
-.side-ring-card .mini-ring{width:22px;height:22px;flex:0 0 22px;overflow:visible;}
-.side-name{font-size:var(--fs-xs);line-height:1;color:#e2e8f0;white-space:nowrap;}
-.side-ring-card.offline .side-name{color:#7b8592;}
-.side-div{width:34px;height:1px;background:rgba(255,255,255,.09);margin:3px 0 8px;flex:0 0 1px;}
-.side-cap{
-  width:48px;height:22px;border-radius:8px;flex:0 0 22px;
-  padding:0 4px;gap:3px;margin-bottom:4px;font-size:9.5px;
+.side-ring-tile .dock-corner-badge,.side-status-tile .dock-corner-badge{top:1px;right:2px;font-size:8px;padding:1px 3px;}
+.side-ring-tile.working,.side-status-tile.working{
+  border-color:rgba(47,209,126,.42);
+  background:linear-gradient(180deg, rgba(47,209,126,.12), rgba(47,209,126,.02));
 }
-.side-cap .cap-name{line-height:1;white-space:nowrap;}
-.side-div2{width:34px;height:1px;background:rgba(255,255,255,.09);margin:0 0 8px;flex:0 0 1px;}
-.side-token{
-  font-family:var(--font-mono);font-size:var(--fs-sm);font-weight:700;line-height:1;
-  margin-bottom:10px;text-align:center;
+body.mode-matte .side-ring-tile.working,
+body.mode-matte .side-status-tile.working{background:linear-gradient(180deg, #13221a, #151a22);}
+.side-ring-tile .mini-ring,.side-sub-tile .mini-ring{
+  width:22px;height:22px;flex:0 0 22px;display:block;overflow:visible;
 }
-.side-token-bar{width:36px;height:2px;margin-bottom:9px;}
-.side-entry{display:flex;align-items:center;justify-content:center;gap:4px;height:18px;flex:0 0 18px;}
+.side-status-ring{width:19px;height:19px;flex:0 0 19px;display:block;overflow:visible;}
+.side-name{
+  display:inline-flex;align-items:center;gap:2px;
+  font-size:9.5px;font-weight:400;line-height:1.05;color:#cfd9e6;white-space:nowrap;
+}
+.side-ring-tile.working .side-name,.side-status-tile.working .side-name{font-weight:600;color:#eefef4;}
+.side-name .agent-badge{font-size:8.5px;font-weight:500;margin-left:0;}
+.side-ring-tile.offline .side-name,.side-status-tile.offline .side-name{color:#6f7b8d;}
+.side-div{width:36px;height:1px;background:rgba(255,255,255,.07);margin:2px 0;flex:0 0 1px;}
 
 /* ---------------- 半隐藏探头 ---------------- */
 .view-probe .probe-strip{position:absolute;inset:0;overflow:hidden;opacity:.78;background:linear-gradient(180deg, rgba(8,12,18,.78), rgba(6,9,15,.88));}
 body.mode-matte .view-probe .probe-strip{background:#0f131a;}
 .probe-glow{position:absolute;bottom:0;height:10px;pointer-events:none;
-  background:radial-gradient(ellipse at 50% 100%, rgba(73,245,198,.95) 0%, rgba(52,230,114,.36) 42%, rgba(52,230,114,0) 78%);
+  background:radial-gradient(ellipse at 50% 100%, rgba(73,245,198,.95) 0%, rgba(47,209,126,.36) 42%, rgba(47,209,126,0) 78%);
   filter:blur(1.5px);}
 .probe-core{position:absolute;bottom:1px;height:2px;border-radius:2px;background:#49f5c6;
   box-shadow:0 0 4px #34f57e, 0 0 8px rgba(52,245,126,.62);}
 .probe-strip.probe-left .probe-glow,
 .probe-strip.probe-right .probe-glow{
   left:auto;right:0;top:auto;bottom:auto;height:auto;width:10px;filter:blur(1.5px);
-  background:radial-gradient(ellipse at 100% 50%, rgba(73,245,198,.95) 0%, rgba(52,230,114,.36) 42%, rgba(52,230,114,0) 78%);
+  background:radial-gradient(ellipse at 100% 50%, rgba(73,245,198,.95) 0%, rgba(47,209,126,.36) 42%, rgba(47,209,126,0) 78%);
 }
 .probe-strip.probe-right .probe-glow{
   left:0;right:auto;
-  background:radial-gradient(ellipse at 0% 50%, rgba(73,245,198,.95) 0%, rgba(52,230,114,.36) 42%, rgba(52,230,114,0) 78%);
+  background:radial-gradient(ellipse at 0% 50%, rgba(73,245,198,.95) 0%, rgba(47,209,126,.36) 42%, rgba(47,209,126,0) 78%);
 }
 .probe-strip.probe-left .probe-core{left:auto;right:1px;bottom:auto;width:2px;height:auto;border-radius:2px;}
 .probe-strip.probe-right .probe-core{left:1px;right:auto;bottom:auto;width:2px;height:auto;border-radius:2px;}
@@ -452,7 +602,7 @@ body.mode-matte .modal-body{background:transparent;}
   border-bottom:2px solid transparent;white-space:nowrap;transition:color .15s,border-color .15s;
 }
 .tab:hover{color:#e5edf8;}
-.tab.active{color:#fff;border-bottom-color:#57a7ff;text-shadow:0 0 10px rgba(87,167,255,.45);}
+.tab.active{color:#fff;border-bottom-color:#57a7ff;}
 .modal-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:10px 12px 12px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.16) transparent;}
 .modal-body::-webkit-scrollbar{width:6px;}
 .modal-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:3px;}
@@ -472,8 +622,8 @@ body.mode-matte .modal-body{background:transparent;}
 }
 .seg button:hover{background:rgba(255,255,255,.08);color:#f0f6ff;}
 .seg button.active{
-  background:linear-gradient(180deg,rgba(76,141,255,.35),rgba(40,90,190,.35));
-  border-color:#4c8dff;color:#fff;box-shadow:0 0 10px rgba(76,141,255,.25);
+  background:rgba(76,141,255,.22);
+  border-color:rgba(76,141,255,.72);color:#fff;
 }
 .btn{
   border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.055);color:#e8eef7;
@@ -483,8 +633,7 @@ body.mode-matte .modal-body{background:transparent;}
 .btn:hover{background:rgba(255,255,255,.10);}
 .btn.small{padding:3px 8px;font-size:var(--fs-sm);border-radius:7px;}
 .btn.primary{
-  background:linear-gradient(180deg,#3f8dff,#2f6fe0);border-color:#4c8dff;color:#fff;font-weight:700;
-  box-shadow:0 2px 10px rgba(76,141,255,.35);
+  background:linear-gradient(180deg,#3f8dff,#2f6fe0);border-color:#4c8dff;color:#fff;font-weight:600;
 }
 .btn.primary:hover{filter:brightness(1.08);}
 .btn.danger{color:#ff868b;border-color:rgba(255,90,95,.35);background:rgba(255,90,95,.08);}
@@ -509,8 +658,8 @@ input[type=range]{
   background:linear-gradient(90deg,#57a7ff var(--fill,50%), rgba(255,255,255,.13) var(--fill,50%));
 }
 input[type=range]::-webkit-slider-thumb{
-  -webkit-appearance:none;width:16px;height:16px;border-radius:50%;
-  background:#eaf4ff;border:2px solid #3b82f6;box-shadow:0 0 8px rgba(76,141,255,.65);cursor:pointer;
+  -webkit-appearance:none;width:15px;height:15px;border-radius:50%;
+  background:#eaf4ff;border:1.5px solid #4c8dff;box-shadow:0 1px 4px rgba(0,0,0,.35);cursor:pointer;
 }
 .check-row{display:flex;align-items:center;}
 .check-row label{display:flex;align-items:center;gap:7px;font-size:var(--fs-md);color:#dbe5f0;cursor:pointer;}
@@ -542,8 +691,8 @@ input[type=checkbox]{accent-color:#4c8dff;width:14px;height:14px;cursor:pointer;
 .act-head{display:flex;align-items:center;gap:6px;margin-bottom:5px;flex-wrap:wrap;}
 .act-name{font-size:var(--fs-md);font-weight:700;color:#edf3fa;min-width:64px;}
 .state-pill{font-size:var(--fs-xs);line-height:1;padding:3px 6px;border-radius:6px;border:1px solid;white-space:nowrap;}
-.state-pill.working{color:#4ef086;border-color:rgba(52,230,114,.6);background:rgba(24,64,40,.5);}
-.state-pill.idle{color:#cbd5e1;border-color:rgba(160,175,195,.35);background:rgba(255,255,255,.06);}
+.state-pill.working{color:#48db8e;border-color:rgba(47,209,126,.6);background:rgba(24,64,40,.5);}
+.state-pill.idle{color:#e6eef9;border-color:rgba(214,226,242,.48);background:rgba(214,226,242,.10);}
 .state-pill.offline{color:#7b8592;border-color:rgba(255,255,255,.08);background:rgba(255,255,255,.02);}
 .act-detail{font-size:var(--fs-xs);color:var(--text-dim);flex:1 1 100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .install-pill{font-size:var(--fs-xs);line-height:1;padding:3px 6px;border-radius:6px;border:1px solid;white-space:nowrap;}
@@ -576,11 +725,13 @@ body.mode-matte .ctx-menu{background:#181e28;border-color:#2e3a4d;}
 /* 隐藏测量层（测量灵动岛 / 侧边 HUD 的自然尺寸） */
 .dock-measure{position:fixed;left:-9999px;top:0;width:max-content;height:max-content;visibility:hidden;pointer-events:none;}
 
+/* 启动首帧隐藏视图，防止未收到状态前闪现错误形态或白框 */
+body.booting .view{visibility:hidden;}
 /* 拖动中禁止过渡/动画 */
 body.dragging *{animation:none !important;}
 </style>
 </head>
-<body class="mode-glass stage-card edge-none">
+<body class="mode-glass stage-card edge-none booting">
 <div id="app" class="glass-root">
   <div id="viewCard" class="view view-card">
     <header class="header" data-drag="1">
@@ -602,10 +753,12 @@ body.dragging *{animation:none !important;}
     </header>
     <div class="header-sep"></div>
     <main class="content" id="content" data-drag="1">
-      <div id="activityBar" class="activity-bar"></div>
-      <div id="ringRow" class="ring-row"></div>
-      <div id="othersWrap"></div>
-      <div id="barsWrap" class="bars-wrap"></div>
+      <div id="ringRow" class="ring-grid primary-grid"></div>
+      <div id="sectionSep" class="section-sep" style="display:none"></div>
+      <div id="subGrid" class="ring-grid secondary-grid"></div>
+      <div id="othersWrap" class="ring-grid others-grid" style="display:none"></div>
+      <div id="agentSep" class="section-sep" style="display:none"></div>
+      <div id="agentStrip" class="agent-strip" style="display:none"></div>
     </main>
   </div>
   <div id="viewDock" class="view view-dock" data-drag="1"></div>
@@ -648,11 +801,13 @@ let modalOpening = false;
 let probeSegs = [];
 let lastDockReport = '';
 let lastDockSig = '';
+let lastDockStructSig = '';
+let lastDockMeasureSig = '';
 let lastStageKey = '';
-let lastActivitySig = '';
+let lastAgentSig = '';
 let lastOthersSig = '';
 let lastRingsSig = '';
-let lastBarsSig = '';
+let lastSubSig = '';
 let lastProbeSig = '';
 let previewTimer = null;
 let docDown = null;
@@ -717,123 +872,74 @@ function setTip(el, tip){
 }
 
 /* ============================================================
-   增量渲染：主面板（不销毁 DOM，保留 CSS transition 与点击稳定性）
+   增量渲染：统一极简圆环瓷砖网格（不销毁 DOM，保留 transition）
    ============================================================ */
-function updateArcPair(svgEl, role, radius, ratio, color, hlCol, width, working, hidden){
+function updateArcSlot(svgEl, role, radius, strokeWidth, ratio, color, opacity, working, hidden){
   const track = svgEl.querySelector('[data-role="' + role + '-track"]');
   const arc = svgEl.querySelector('[data-role="' + role + '-arc"]');
-  const hl = svgEl.querySelector('[data-role="' + role + '-hl"]');
   if (hidden){
     if (track) track.style.display = 'none';
     if (arc) arc.style.display = 'none';
-    if (hl) hl.style.display = 'none';
     return;
   }
   if (track){
     track.style.display = '';
-    track.setAttribute('opacity', working ? '0.95' : '0.86');
+    track.setAttribute('r', String(radius));
+    track.setAttribute('stroke-width', String(strokeWidth));
   }
   const C = 2 * Math.PI * radius;
   const valid = typeof ratio === 'number' && isFinite(ratio) && ratio > 0.0005;
   if (!valid){
     if (arc) arc.style.display = 'none';
-    if (hl) hl.style.display = 'none';
     return;
   }
   const rr = clamp(ratio, 0, 1);
   const dash = rr >= 0.9995 ? (C + ' ' + C) : ((C * rr) + ' ' + C);
+  const op = (typeof opacity === 'number' && isFinite(opacity)) ? opacity : 1;
   const glow = working
-    ? ('drop-shadow(0 0 3.6px ' + color + ') drop-shadow(0 0 7.5px ' + hexA(color, .62) + ')')
-    : ('drop-shadow(0 0 2.6px ' + color + ') drop-shadow(0 0 5.6px ' + hexA(color, .48) + ')');
+    ? ('drop-shadow(0 0 3px ' + hexA(color, .56) + ') drop-shadow(0 0 7px ' + hexA(color, .26) + ')')
+    : ('drop-shadow(0 0 3px ' + hexA(color, .44 * op) + ') drop-shadow(0 0 7px ' + hexA(color, .20 * op) + ')');
   if (arc){
     arc.style.display = '';
+    arc.setAttribute('r', String(radius));
+    arc.setAttribute('stroke-width', String(strokeWidth));
+    arc.setAttribute('opacity', String(op));
     arc.setAttribute('stroke-dasharray', dash);
     arc.setAttribute('stroke', color);
     arc.style.filter = glow;
   }
-  if (hl){
-    hl.style.display = '';
-    hl.setAttribute('stroke-dasharray', dash);
-    hl.setAttribute('stroke', hlCol);
-  }
 }
 
-function buildRingCardSkeleton(r){
+function buildRingTileSkeleton(r){
   const card = document.createElement('div');
-  card.className = 'ring-card';
+  card.className = 'ring-tile is-offline';
   card.setAttribute('data-ring-key', r.key);
   card.setAttribute('data-item-index', String(r.first_index));
   const badgeHtml = r.key === 'ZCode'
-    ? '<span class="ring-badge green" data-role="badge"></span>'
+    ? '<span class="tile-badge green" data-role="badge"></span>'
     : '';
   card.innerHTML =
-    '<div class="ring-head">' +
-      '<span class="ring-dot" data-role="dot"></span>' +
-      '<span class="ring-name">' + esc(r.key) + '</span>' + badgeHtml +
+    '<div class="tile-head">' +
+      '<span class="status-led" data-role="led"></span>' +
+      '<span class="tile-name">' + esc(r.key) + '</span>' + badgeHtml +
     '</div>' +
-    '<div class="ring-wrap">' +
+    '<div class="tile-ring-wrap">' +
       '<svg class="ring-svg" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">' +
-        '<circle data-role="outer-track" cx="50" cy="50" r="40" fill="none" stroke="#27303f" stroke-width="4.7" opacity="0.86"/>' +
-        '<circle data-role="outer-arc" cx="50" cy="50" r="40" fill="none" stroke-width="4.7" stroke-linecap="round" transform="rotate(-90 50 50)" style="display:none"/>' +
-        '<circle data-role="outer-hl" cx="50" cy="50" r="40" fill="none" stroke-width="1.13" stroke-linecap="round" transform="rotate(-90 50 50)" opacity="0.88" style="display:none"/>' +
-        '<circle data-role="inner-track" cx="50" cy="50" r="31" fill="none" stroke="#27303f" stroke-width="3.6" opacity="0.86"/>' +
-        '<circle data-role="inner-arc" cx="50" cy="50" r="31" fill="none" stroke-width="3.6" stroke-linecap="round" transform="rotate(-90 50 50)" style="display:none"/>' +
-        '<circle data-role="inner-hl" cx="50" cy="50" r="31" fill="none" stroke-width="0.86" stroke-linecap="round" transform="rotate(-90 50 50)" opacity="0.88" style="display:none"/>' +
+        '<circle data-role="outer-track" cx="50" cy="50" r="41" fill="none" stroke="var(--ring-track)" stroke-width="4.2"/>' +
+        '<circle class="ring-arc" data-role="outer-arc" cx="50" cy="50" r="41" fill="none" stroke-width="4.2" stroke-linecap="round" transform="rotate(-90 50 50)" style="display:none"/>' +
+        '<circle data-role="inner-track" cx="50" cy="50" r="32.5" fill="none" stroke="var(--ring-track)" stroke-width="3.2"/>' +
+        '<circle class="ring-arc" data-role="inner-arc" cx="50" cy="50" r="32.5" fill="none" stroke-width="3.2" stroke-linecap="round" transform="rotate(-90 50 50)" style="display:none"/>' +
       '</svg>' +
       '<div class="ring-center">' +
         '<div class="ring-pct-out" data-role="pct-out"></div>' +
         '<div class="ring-pct-in" data-role="pct-in"></div>' +
       '</div>' +
     '</div>' +
-    '<div class="ring-lines">' +
-      '<div class="ring-line" data-role="line-out"><span class="k" data-role="k-out">5h</span><span class="v" data-role="v-out"></span></div>' +
-      '<div class="ring-line" data-role="line-in"><span class="k" data-role="k-in">周</span><span class="v" data-role="v-in"></span></div>' +
+    '<div class="tile-meta">' +
+      '<div class="tile-meta-row" data-role="line-out"><span class="k" data-role="k-out">5h</span><span class="v" data-role="v-out"></span></div>' +
+      '<div class="tile-meta-row" data-role="line-in"><span class="k" data-role="k-in">周</span><span class="v" data-role="v-in"></span></div>' +
     '</div>';
   return card;
-}
-
-function updateActivityBar(){
-  const bar = $('#activityBar');
-  if (!bar) return;
-  const visible = (S.activity && Array.isArray(S.activity.visible))
-    ? S.activity.visible : ACTIVITY_ORDER;
-  bar.style.display = visible.length ? '' : 'none';
-  if (!visible.length){
-    if (lastActivitySig !== ''){
-      bar.innerHTML = '';
-      lastActivitySig = '';
-    }
-    return;
-  }
-  const sig = visible.join('|');
-  if (sig !== lastActivitySig){
-    let html = '';
-    for (const name of visible){
-      const badge = name === 'DSH' ? '<span class="cap-badge" data-role="dsh-badge"></span>' : '';
-      html += '<div class="cap offline" data-tool="' + escAttr(name) + '"><span class="led"></span><span class="cap-name">' + esc(name) + '</span>' + badge + '</div>';
-    }
-    bar.innerHTML = html;
-    lastActivitySig = sig;
-  }
-  const states = (S.activity && S.activity.states) || {};
-  const dsh = (S.activity && S.activity.dsh) || {badge:'5折', col:'#4ade80', tip:''};
-  for (let i = 0; i < visible.length; i++){
-    const name = visible[i];
-    const el = bar.children[i];
-    if (!el) continue;
-    const st = states[name] || 'offline';
-    const wantCls = 'cap ' + st;
-    if (el.className !== wantCls) el.className = wantCls;
-    if (name === 'DSH'){
-      setTip(el, dsh.tip || '');
-      const b = el.querySelector('[data-role="dsh-badge"]');
-      if (b){
-        if (b.textContent !== dsh.badge) b.textContent = dsh.badge;
-        b.style.color = dsh.col;
-        setTip(b, dsh.tip || '');
-      }
-    }
-  }
 }
 
 function updateRingRow(){
@@ -852,7 +958,7 @@ function updateRingRow(){
   if (sig !== lastRingsSig){
     row.innerHTML = '';
     for (const r of rings){
-      row.appendChild(buildRingCardSkeleton(r));
+      row.appendChild(buildRingTileSkeleton(r));
     }
     lastRingsSig = sig;
   }
@@ -862,42 +968,54 @@ function updateRingRow(){
     if (!card) continue;
     const outer = r.outer || {};
     const inner = r.inner || {};
-    const working = !!r.working;
-    const wantCls = working ? 'ring-card working' : 'ring-card';
+    const working = !!r.working || r.state === 'working';
+    const actState = working ? 'working' : (r.state === 'idle' ? 'idle' : 'offline');
+    const isErr = !working && !!r.error && outer.ratio == null && inner.ratio == null;
+    const wantCls = 'ring-tile is-' + actState + (isErr ? ' is-error' : '');
     if (card.className !== wantCls) card.className = wantCls;
-    setTip(card, r.error || '');
+    const fallbackTip = (r.show_activity !== false && r.activity_detail)
+      ? (r.key + ' · ' + r.activity_detail) : '';
+    setTip(card, r.error || fallbackTip);
 
-    const dot = card.querySelector('[data-role="dot"]');
-    if (dot) dot.style.background = r.dot;
+    const led = card.querySelector('[data-role="led"]');
+    if (led) led.style.display = (r.show_activity === false) ? 'none' : '';
+
     const badge = card.querySelector('[data-role="badge"]');
     if (badge && r.badge){
-      const bCls = 'ring-badge ' + (r.badge.peak ? 'red' : 'green');
+      const bCls = 'tile-badge ' + (r.badge.peak ? 'red' : 'green');
       if (badge.className !== bCls) badge.className = bCls;
       if (badge.textContent !== r.badge.text) badge.textContent = r.badge.text;
       setTip(badge, r.badge.tip || '');
     }
     const singleRing = !!r.single_ring;
-    const svg = card.querySelector('svg');
+    const svg = card.querySelector('.ring-svg');
     if (svg){
+      const trackCol = isErr ? 'rgba(218,78,86,0.36)' : 'var(--ring-track)';
+      const ot = svg.querySelector('[data-role="outer-track"]');
+      const it = svg.querySelector('[data-role="inner-track"]');
+      if (ot) ot.setAttribute('stroke', trackCol);
+      if (it) it.setAttribute('stroke', trackCol);
       if (singleRing){
-        updateArcPair(svg, 'outer', 40, inner.ratio, inner.arc_col, inner.hl_col, 4.7, working, false);
-        updateArcPair(svg, 'inner', 31, null, '', '', 3.6, working, true);
+        updateArcSlot(svg, 'outer', 41, 4.2, inner.ratio, inner.arc_col, 1.0, working, false);
+        updateArcSlot(svg, 'inner', 33, 3.2, null, '', 1.0, working, true);
       } else {
-        updateArcPair(svg, 'outer', 40, outer.ratio, outer.arc_col, outer.hl_col, 4.7, working, false);
-        updateArcPair(svg, 'inner', 31, inner.ratio, inner.arc_col, inner.hl_col, 3.6, working, false);
+        updateArcSlot(svg, 'outer', 41, 4.2, outer.ratio, outer.arc_col, 1.0, working, false);
+        updateArcSlot(svg, 'inner', 33, 3.2, inner.ratio, inner.arc_col, 1.0, working, false);
       }
     }
     const pOut = card.querySelector('[data-role="pct-out"]');
     if (pOut){
       const t = singleRing ? (inner.pct || '—') : (outer.pct || '—');
       if (pOut.textContent !== t) pOut.textContent = t;
+      pOut.className = singleRing ? 'ring-pct-out single' : 'ring-pct-out';
       pOut.style.color = (singleRing ? inner.text_col : outer.pct_col) || '';
     }
     const pIn = card.querySelector('[data-role="pct-in"]');
     if (pIn){
       const t = singleRing ? ((inner.label || '周') + '额度') : (inner.pct || '—');
       if (pIn.textContent !== t) pIn.textContent = t;
-      pIn.style.color = singleRing ? '#9aa6b8' : (inner.pct_col || '');
+      pIn.className = singleRing ? 'ring-pct-in caption' : 'ring-pct-in';
+      pIn.style.color = singleRing ? 'var(--text-dim)' : (inner.pct_col || '');
     }
     const kOut = card.querySelector('[data-role="k-out"]');
     if (kOut && kOut.textContent !== (outer.label || '5h')) kOut.textContent = outer.label || '5h';
@@ -905,7 +1023,13 @@ function updateRingRow(){
     if (vOut){
       const t = outer.num || '—';
       if (vOut.textContent !== t) vOut.textContent = t;
-      vOut.style.color = outer.text_col || '';
+      if (outer.available === false){
+        vOut.className = 'v muted';
+        vOut.style.color = '';
+      } else {
+        vOut.className = 'v';
+        vOut.style.color = outer.text_col || '';
+      }
     }
     const kIn = card.querySelector('[data-role="k-in"]');
     if (kIn && kIn.textContent !== (inner.label || '周')) kIn.textContent = inner.label || '周';
@@ -920,10 +1044,164 @@ function updateRingRow(){
   }
 }
 
+function singleRingSvgHtml(ratio, color){
+  const C = 2 * Math.PI * 41;
+  const valid = typeof ratio === 'number' && isFinite(ratio) && ratio > 0.0005;
+  let arcHtml = '';
+  if (valid){
+    const rr = clamp(ratio, 0, 1);
+    const dash = rr >= 0.9995 ? (C + ' ' + C) : ((C * rr) + ' ' + C);
+    const c = color || '#3cb8f5';
+    const glow = 'drop-shadow(0 0 3px ' + hexA(c, .44) + ') drop-shadow(0 0 7px ' + hexA(c, .20) + ')';
+    arcHtml = '<circle class="ring-arc" cx="50" cy="50" r="41" fill="none" stroke="' + escAttr(c) + '" stroke-width="4.2" stroke-linecap="round" transform="rotate(-90 50 50)" stroke-dasharray="' + dash + '" style="filter:' + glow + '"/>';
+  }
+  return '<svg class="ring-svg" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">' +
+    '<circle cx="50" cy="50" r="41" fill="none" stroke="var(--ring-track)" stroke-width="4.2"/>' +
+    arcHtml +
+  '</svg>';
+}
+
+const ICON_RETRY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
+
+function buildSubTileSkeleton(b){
+  const card = document.createElement('div');
+  card.className = 'ring-tile sub-tile';
+  card.setAttribute('data-item-index', String(b.index));
+  card.innerHTML =
+    '<div class="tile-head">' +
+      '<span class="tile-name" data-role="name"></span>' +
+      '<span class="tile-pill" data-role="stale" style="display:none">待更新</span>' +
+      '<button type="button" class="tile-retry-btn" data-act="refresh" data-tip="点击重试刷新" style="display:none">' + ICON_RETRY + '</button>' +
+    '</div>' +
+    '<div class="tile-ring-wrap">' +
+      '<svg class="ring-svg" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">' +
+        '<circle data-role="sub0-track" cx="50" cy="50" r="41" fill="none" stroke="var(--ring-track)" stroke-width="4.2"/>' +
+        '<circle class="ring-arc" data-role="sub0-arc" cx="50" cy="50" r="41" fill="none" stroke-width="4.2" stroke-linecap="round" transform="rotate(-90 50 50)" style="display:none"/>' +
+        '<circle data-role="sub1-track" cx="50" cy="50" r="33.2" fill="none" stroke="var(--ring-track)" stroke-width="3.2" style="display:none"/>' +
+        '<circle class="ring-arc" data-role="sub1-arc" cx="50" cy="50" r="33.2" fill="none" stroke-width="3.2" stroke-linecap="round" transform="rotate(-90 50 50)" style="display:none"/>' +
+        '<circle data-role="sub2-track" cx="50" cy="50" r="29.5" fill="none" stroke="var(--ring-track)" stroke-width="2.6" style="display:none"/>' +
+        '<circle class="ring-arc" data-role="sub2-arc" cx="50" cy="50" r="29.5" fill="none" stroke-width="2.6" stroke-linecap="round" transform="rotate(-90 50 50)" style="display:none"/>' +
+      '</svg>' +
+      '<div class="ring-center">' +
+        '<div class="ring-val-main" data-role="center"></div>' +
+        '<div class="ring-val-sub" data-role="sub"></div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="tile-meta">' +
+      '<div class="tile-meta-row"><span class="k" data-role="fk"></span><span class="v" data-role="fv"></span></div>' +
+    '</div>';
+  return card;
+}
+
+const SUB_RING_PRESETS = {
+  1: [[41, 4.2, 1.0]],
+  2: [[41, 4.0, 1.0], [33.2, 3.2, 0.80]],
+  3: [[41.5, 3.4, 1.0], [35.3, 3.0, 0.82], [29.5, 2.6, 0.65]],
+};
+
+function updateSubGrid(){
+  const grid = $('#subGrid');
+  if (!grid) return;
+  const bars = S.bars || [];
+  grid.style.display = bars.length ? '' : 'none';
+  if (!bars.length){
+    if (lastSubSig !== ''){
+      grid.innerHTML = '';
+      lastSubSig = '';
+    }
+    return;
+  }
+  const sig = bars.map(b => String(b.index) + ':' + (b.kind || '')).join('|');
+  if (sig !== lastSubSig){
+    grid.innerHTML = '';
+    for (const b of bars){
+      grid.appendChild(buildSubTileSkeleton(b));
+    }
+    lastSubSig = sig;
+  }
+  for (let i = 0; i < bars.length; i++){
+    const b = bars[i];
+    const el = grid.children[i];
+    if (!el) continue;
+    const isErr = b.ok === false;
+    const wantCls = isErr ? 'ring-tile sub-tile is-error' : 'ring-tile sub-tile';
+    if (el.className !== wantCls) el.className = wantCls;
+    setTip(el, isErr && b.error ? (b.error + '（点击右上角重试）') : (b.error || ''));
+    const name = el.querySelector('[data-role="name"]');
+    if (name && name.textContent !== b.name) name.textContent = b.name;
+    const stale = el.querySelector('[data-role="stale"]');
+    if (stale) stale.style.display = (!isErr && b.stale) ? '' : 'none';
+    const retryBtn = el.querySelector('.tile-retry-btn');
+    if (retryBtn) retryBtn.style.display = (isErr && b.kind === 'live') ? '' : 'none';
+    const svg = el.querySelector('.ring-svg');
+    let ringCount = 1;
+    if (svg){
+      const t0 = svg.querySelector('[data-role="sub0-track"]');
+      if (t0) t0.setAttribute('stroke', isErr ? 'rgba(218,78,86,0.36)' : 'var(--ring-track)');
+      if (b.kind === 'live'){
+        updateArcSlot(svg, 'sub0', 41, 4.2, b.ring_ratio, b.ring_col || '#2fd17e', 1.0, false, false);
+        updateArcSlot(svg, 'sub1', 33.2, 3.2, null, '', 1.0, false, true);
+        updateArcSlot(svg, 'sub2', 29.5, 2.6, null, '', 1.0, false, true);
+      } else if (b.ok === true && Array.isArray(b.rows) && b.rows.length > 0){
+        const rows = b.rows.slice(0, 3);
+        const col = b.ring_col || b.bar_col || '#3cb8f5';
+        const preset = SUB_RING_PRESETS[rows.length] || SUB_RING_PRESETS[1];
+        ringCount = rows.length;
+        for (let k = 0; k < 3; k++){
+          if (k < rows.length){
+            const [rad, sw, op] = preset[k];
+            updateArcSlot(svg, 'sub' + k, rad, sw, rows[k], col, op, false, false);
+          } else {
+            updateArcSlot(svg, 'sub' + k, 30, 2.6, null, '', 1.0, false, true);
+          }
+        }
+      } else {
+        updateArcSlot(svg, 'sub0', 41, 4.2, null, '', 1.0, false, false);
+        updateArcSlot(svg, 'sub1', 33.2, 3.2, null, '', 1.0, false, true);
+        updateArcSlot(svg, 'sub2', 29.5, 2.6, null, '', 1.0, false, true);
+      }
+    }
+    const center = el.querySelector('[data-role="center"]');
+    if (center){
+      const txt = b.ring_center || '—';
+      if (center.textContent !== txt) center.textContent = txt;
+      const wantCenterCls = ringCount === 3 ? 'ring-val-main tri'
+        : (ringCount === 2 ? 'ring-val-main dual' : 'ring-val-main');
+      if (center.className !== wantCenterCls) center.className = wantCenterCls;
+      center.style.color = b.ring_center_col || '';
+    }
+    const sub = el.querySelector('[data-role="sub"]');
+    if (sub){
+      const stxt = b.ring_sub || '';
+      if (sub.textContent !== stxt) sub.textContent = stxt;
+      const wantSubCls = ringCount >= 2 ? 'ring-val-sub compact' : 'ring-val-sub';
+      if (sub.className !== wantSubCls) sub.className = wantSubCls;
+    }
+    const fk = el.querySelector('[data-role="fk"]');
+    if (fk){
+      const fkt = b.ring_foot_k || '';
+      if (fk.textContent !== fkt) fk.textContent = fkt;
+    }
+    const fv = el.querySelector('[data-role="fv"]');
+    if (fv){
+      const fvt = b.ring_foot_v || '—';
+      if (fv.textContent !== fvt) fv.textContent = fvt;
+    }
+  }
+}
+
 function updateOthersWrap(){
   const wrap = $('#othersWrap');
   if (!wrap) return;
   const others = S.others || [];
+  wrap.style.display = others.length ? '' : 'none';
+  if (!others.length){
+    if (lastOthersSig !== ''){
+      wrap.innerHTML = '';
+      lastOthersSig = '';
+    }
+    return;
+  }
   const sig = JSON.stringify(others);
   if (sig === lastOthersSig) return;
   lastOthersSig = sig;
@@ -931,25 +1209,29 @@ function updateOthersWrap(){
   for (const o of others){
     if (o.kind === 'single'){
       const tipAttr = o.error ? ' data-tip="' + escAttr(o.error) + '"' : '';
-      otherHtml += '<div class="other-card" data-item-index="' + o.index + '"' + tipAttr + '>' +
-        '<div class="other-top">' +
-          '<div class="other-left"><span class="other-dot" style="background:' + o.dot + '"></span><span class="other-name">' + esc(o.name) + '</span></div>' +
-          '<span class="other-right" style="color:' + o.col + '">' + esc(o.right) + '</span>' +
+      const subTxt = o.bottom_right || (o.ok ? '剩余' : '');
+      otherHtml += '<div class="ring-tile sub-tile" data-item-index="' + o.index + '"' + tipAttr + '>' +
+        '<div class="tile-head"><span class="tile-name">' + esc(o.name) + '</span></div>' +
+        '<div class="tile-ring-wrap">' +
+          singleRingSvgHtml(o.ratio, o.col || '#3cb8f5') +
+          '<div class="ring-center">' +
+            '<div class="ring-val-main" style="color:' + escAttr(o.col || '') + '">' + esc(o.right || '—') + '</div>' +
+            '<div class="ring-val-sub" style="color:' + escAttr(o.bottom_right_col || 'var(--text-dim)') + '">' + esc(subTxt) + '</div>' +
+          '</div>' +
         '</div>' +
-        '<div class="other-progress"><div class="other-fill" style="width:' + (typeof o.ratio === 'number' ? clamp(o.ratio,0,1)*100 : 0).toFixed(1) + '%;background:' + o.col + ';box-shadow:0 0 7px ' + hexA(o.col,.6) + '"></div></div>' +
-        '<div class="other-bottom"><span>' + esc(o.bottom_left || '') + '</span><span class="r" style="color:' + (o.bottom_right_col || 'var(--text-dim)') + '">' + esc(o.bottom_right || '') + '</span></div>' +
+        '<div class="tile-meta"><div class="tile-meta-row"><span class="k">' + esc(o.bottom_left || '') + '</span></div></div>' +
       '</div>';
     } else {
       let rows = '';
       for (const row of (o.rows || [])){
         const tipAttr = row.error ? ' data-tip="' + escAttr(row.error) + '"' : '';
         rows += '<div class="group-row" data-item-index="' + row.index + '"' + tipAttr + '>' +
-          '<div class="group-row-line"><span>' + esc(row.label) + '</span><span style="color:' + row.col + ';font-family:var(--font-mono);font-weight:700">' + esc(row.right) + '</span></div>' +
+          '<div class="group-row-line"><span>' + esc(row.label) + '</span><span class="v" style="color:' + escAttr(row.col || '') + '">' + esc(row.right) + '</span></div>' +
           (row.extra ? '<div class="group-row-note">' + esc(row.extra) + '</div>' : '') +
         '</div>';
       }
-      otherHtml += '<div class="other-card" data-item-index="' + ((o.indices && o.indices[0]) || 0) + '">' +
-        '<div class="other-top"><div class="other-left"><span class="other-dot" style="background:' + o.dot + '"></span><span class="other-name">' + esc(o.name) + '</span></div></div>' +
+      otherHtml += '<div class="ring-tile group-tile" data-item-index="' + ((o.indices && o.indices[0]) || 0) + '">' +
+        '<div class="tile-head"><span class="tile-name">' + esc(o.name) + '</span></div>' +
         '<div class="group-rows">' + rows + '</div>' +
       '</div>';
     }
@@ -957,97 +1239,105 @@ function updateOthersWrap(){
   wrap.innerHTML = otherHtml;
 }
 
-function updateBarsWrap(){
-  const wrap = $('#barsWrap');
-  if (!wrap) return;
-  const bars = S.bars || [];
-  if (!bars.length){
-    if (lastBarsSig !== ''){
-      wrap.innerHTML = '';
-      lastBarsSig = '';
+function updateAgentStrip(){
+  const strip = $('#agentStrip');
+  if (!strip) return;
+  const visible = (S.activity && Array.isArray(S.activity.visible))
+    ? S.activity.visible : ACTIVITY_ORDER;
+  const ringKeys = new Set((S.rings || []).map(r => r.key));
+  const extraTools = visible.filter(name => !ringKeys.has(name));
+  strip.style.display = extraTools.length ? '' : 'none';
+  if (!extraTools.length){
+    if (lastAgentSig !== ''){
+      strip.innerHTML = '';
+      lastAgentSig = '';
     }
     return;
   }
-  const sig = bars.map(b => b.index + ':' + (b.rows ? b.rows.length : 1)).join('|');
-  if (sig !== lastBarsSig){
-    let html = '<div class="bar-sep"></div>';
-    for (const b of bars){
-      let tracks = '';
-      const count = (b.rows && b.rows.length) || 1;
-      for (let j = 0; j < count; j++){
-        tracks += '<div class="bar-track"><div class="bar-fill" data-role="fill"></div></div>';
-      }
-      html += '<div class="bar-row" data-item-index="' + b.index + '">' +
-        '<div class="bar-top">' +
-          '<div class="bar-left">' +
-            '<span class="bar-dot" data-role="dot"></span>' +
-            '<span class="bar-name" data-role="name"></span>' +
-            '<span class="bar-quota" data-role="quota" style="display:none"></span>' +
-            '<span class="bar-stale" data-role="stale" style="display:none">待更新</span>' +
-          '</div>' +
-          '<div class="bar-right">' +
-            '<span class="bar-days" data-role="days"></span>' +
-            '<span class="bar-suffix" data-role="suffix" style="display:none"></span>' +
-          '</div>' +
-        '</div>' +
-        '<div class="bar-bars" data-role="tracks">' + tracks + '</div>' +
+  const sig = extraTools.join('|');
+  if (sig !== lastAgentSig){
+    let html = '';
+    for (const name of extraTools){
+      const badgeHtml = name === 'DSH'
+        ? '<span class="tile-badge green" data-role="dsh-badge"></span>' : '';
+      html += '<div class="agent-tile is-offline" data-act="open-activity" data-tool="' + escAttr(name) + '">' +
+        badgeHtml +
+        '<svg class="agent-ring" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">' +
+          '<circle data-role="ring-base" cx="50" cy="50" r="38" fill="none" stroke="var(--ring-track)" stroke-width="5.8"/>' +
+          '<circle class="agent-ring-spin" data-role="ring-work" cx="50" cy="50" r="38" fill="none" stroke="#2fd17e" stroke-width="7.2" stroke-linecap="round" stroke-dasharray="155 240" style="display:none;filter:drop-shadow(0 0 3px rgba(47,209,126,.48))"/>' +
+          '<circle class="agent-ring-core" data-role="ring-core" cx="50" cy="50" r="10" fill="#2fd17e" style="display:none"/>' +
+        '</svg>' +
+        '<span class="agent-name">' + esc(name) + '</span>' +
       '</div>';
     }
-    wrap.innerHTML = html;
-    lastBarsSig = sig;
+    strip.innerHTML = html;
+    lastAgentSig = sig;
   }
-  const rowEls = wrap.querySelectorAll('.bar-row');
-  for (let i = 0; i < bars.length; i++){
-    const b = bars[i];
-    const el = rowEls[i];
+  const states = (S.activity && S.activity.states) || {};
+  const detail = (S.activity && S.activity.detail) || {};
+  const dsh = (S.activity && S.activity.dsh) || {badge:'5折', col:'#43d185', tip:''};
+  for (let i = 0; i < extraTools.length; i++){
+    const name = extraTools[i];
+    const el = strip.children[i];
     if (!el) continue;
-    setTip(el, b.error || '');
-    const dot = el.querySelector('[data-role="dot"]');
-    if (dot) dot.style.background = b.dot;
-    const name = el.querySelector('[data-role="name"]');
-    if (name && name.textContent !== b.name) name.textContent = b.name;
-    const quota = el.querySelector('[data-role="quota"]');
-    if (quota){
-      if (b.quota){
-        quota.style.display = '';
-        if (quota.textContent !== b.quota) quota.textContent = b.quota;
-        quota.style.color = b.quota_col || '';
-      } else {
-        quota.style.display = 'none';
+    const st = states[name] || 'offline';
+    const wantCls = 'agent-tile is-' + st;
+    if (el.className !== wantCls) el.className = wantCls;
+    const rBase = el.querySelector('[data-role="ring-base"]');
+    const rWork = el.querySelector('[data-role="ring-work"]');
+    const rCore = el.querySelector('[data-role="ring-core"]');
+    if (st === 'working'){
+      if (rBase){
+        rBase.setAttribute('stroke', 'rgba(47,209,126,0.18)');
+        rBase.setAttribute('stroke-width', '7.2');
+        rBase.setAttribute('opacity', '1');
+        rBase.style.filter = '';
       }
-    }
-    const stale = el.querySelector('[data-role="stale"]');
-    if (stale) stale.style.display = b.stale ? '' : 'none';
-    const days = el.querySelector('[data-role="days"]');
-    if (days){
-      if (days.textContent !== b.days_main) days.textContent = b.days_main;
-      days.style.color = b.days_col || '';
-    }
-    const suffix = el.querySelector('[data-role="suffix"]');
-    if (suffix){
-      if (b.days_suffix){
-        suffix.style.display = '';
-        if (suffix.textContent !== b.days_suffix) suffix.textContent = b.days_suffix;
-      } else {
-        suffix.style.display = 'none';
+      if (rWork) rWork.style.display = '';
+      if (rCore){
+        rCore.setAttribute('class', 'agent-ring-core');
+        rCore.setAttribute('r', '10');
+        rCore.setAttribute('fill', '#2fd17e');
+        rCore.setAttribute('opacity', '1');
+        rCore.style.display = '';
       }
-    }
-    const tracks = el.querySelector('[data-role="tracks"]');
-    if (tracks){
-      tracks.style.gap = (b.bar_gap || 0) + 'px';
-      const rows = b.rows || [0];
-      const trackEls = tracks.children;
-      for (let j = 0; j < rows.length; j++){
-        const tr = trackEls[j];
-        if (!tr) continue;
-        tr.style.height = (b.bar_h || 7) + 'px';
-        const fill = tr.firstElementChild;
-        if (fill){
-          fill.style.width = (clamp(rows[j], 0, 1) * 100).toFixed(2) + '%';
-          fill.style.setProperty('--c', b.bar_col);
-          fill.style.boxShadow = '0 0 ' + Math.max(4, b.bar_h || 5) + 'px ' + hexA(b.bar_col, .78) + ',0 0 11px ' + hexA(b.bar_col, .36);
-        }
+    } else if (st === 'idle'){
+      if (rBase){
+        rBase.setAttribute('stroke', '#d6e2f2');
+        rBase.setAttribute('stroke-width', '6.8');
+        rBase.setAttribute('opacity', '0.95');
+        rBase.style.filter = 'drop-shadow(0 0 2.5px rgba(214,226,242,0.34))';
       }
+      if (rWork) rWork.style.display = 'none';
+      if (rCore){
+        rCore.setAttribute('class', '');
+        rCore.setAttribute('r', '9');
+        rCore.setAttribute('fill', '#e6eef9');
+        rCore.setAttribute('opacity', '0.88');
+        rCore.style.display = '';
+      }
+    } else {
+      if (rBase){
+        rBase.setAttribute('stroke', 'var(--ring-track)');
+        rBase.setAttribute('stroke-width', '5.8');
+        rBase.setAttribute('opacity', '1');
+        rBase.style.filter = '';
+      }
+      if (rWork) rWork.style.display = 'none';
+      if (rCore) rCore.style.display = 'none';
+    }
+    if (name === 'DSH'){
+      setTip(el, dsh.tip || '');
+      const b = el.querySelector('[data-role="dsh-badge"]');
+      if (b){
+        const bCls = 'tile-badge ' + (dsh.badge === '高峰' ? 'red' : 'green');
+        if (b.className !== bCls) b.className = bCls;
+        if (b.textContent !== dsh.badge) b.textContent = dsh.badge;
+        setTip(b, dsh.tip || '');
+      }
+    } else {
+      const rec = detail[name] || {};
+      setTip(el, rec.detail ? (name + ' · ' + rec.detail) : '');
     }
   }
 }
@@ -1059,41 +1349,89 @@ function renderCard(){
     const busy = !!(S.live && S.live.busy);
     btnRefresh.classList.toggle('spinning', busy);
   }
-  updateActivityBar();
   updateRingRow();
+  updateSubGrid();
   updateOthersWrap();
-  updateBarsWrap();
+  updateAgentStrip();
+  const hasTop = !!((S.rings || []).length);
+  const hasBottom = !!((S.bars || []).length || (S.others || []).length);
+  const sep = $('#sectionSep');
+  if (sep){
+    sep.style.display = (hasTop && hasBottom) ? '' : 'none';
+  }
+  const agentSep = $('#agentSep');
+  if (agentSep){
+    const stripEl = $('#agentStrip');
+    const hasAgent = !!(stripEl && stripEl.style.display !== 'none');
+    agentSep.style.display = ((hasTop || hasBottom) && hasAgent) ? '' : 'none';
+  }
 }
 
 /* ============================================================
-   渲染：吸附灵动岛 / 侧边 HUD / 10px 探头（仅变化时重绘测量）
+   渲染：吸附灵动岛 / 侧边 HUD / 10px 探头（复用第三排圆环状态风格）
    ============================================================ */
+function statusRingSvgHtml(state, cls){
+  const st = state || 'offline';
+  let inner = '';
+  if (st === 'working'){
+    inner =
+      '<circle cx="50" cy="50" r="38" fill="none" stroke="rgba(47,209,126,0.18)" stroke-width="6.8"/>' +
+      '<circle class="agent-ring-spin" cx="50" cy="50" r="38" fill="none" stroke="#2fd17e" stroke-width="7.2" stroke-linecap="round" stroke-dasharray="155 240" style="filter:drop-shadow(0 0 3px rgba(47,209,126,.48))"/>' +
+      '<circle class="agent-ring-core" cx="50" cy="50" r="10" fill="#2fd17e"/>';
+  } else if (st === 'idle'){
+    inner =
+      '<circle cx="50" cy="50" r="38" fill="none" stroke="#d6e2f2" stroke-width="6.8" opacity="0.95" style="filter:drop-shadow(0 0 2.5px rgba(214,226,242,0.34))"/>' +
+      '<circle cx="50" cy="50" r="9" fill="#e6eef9" opacity="0.88"/>';
+  } else {
+    inner =
+      '<circle cx="50" cy="50" r="38" fill="none" stroke="var(--ring-track)" stroke-width="5.8"/>' +
+      '<circle cx="50" cy="50" r="8" fill="rgba(148,163,184,0.28)"/>';
+  }
+  return '<svg class="' + escAttr(cls || 'dock-status-ring') + '" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">' + inner + '</svg>';
+}
+
+function miniRingSig(rr){
+  rr = rr || {};
+  const valid = typeof rr.ratio === 'number' && isFinite(rr.ratio);
+  return valid
+    ? (Math.round(clamp(rr.ratio, 0, 1) * 1000) + '|' + (rr.col || '') + '|' + (rr.working ? 1 : 0))
+    : ('null|' + (rr.error ? 1 : 0));
+}
+
 function miniRingSvg(rr){
   rr = rr || {};
   const valid = typeof rr.ratio === 'number' && isFinite(rr.ratio);
-  const track = valid ? '#27303f' : '#3b4655';
+  const isErr = !valid && !!rr.error;
+  const col = rr.col || '#2fd17e';
+  const track = valid ? 'rgba(255,255,255,0.11)' : (isErr ? 'rgba(218,78,86,0.68)' : 'rgba(255,255,255,0.07)');
+  const trackStyle = isErr ? ' style="filter:drop-shadow(0 0 2.5px rgba(218,78,86,0.32))"' : '';
   const C = 2 * Math.PI * 40;
-  let out = '<svg class="mini-ring" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">';
-  out += '<circle cx="50" cy="50" r="40" fill="none" stroke="' + track + '" stroke-width="11"/>';
+  let svg = '<svg class="mini-ring" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">';
+  svg += '<circle cx="50" cy="50" r="40" fill="none" stroke="' + track + '" stroke-width="8.5"' + trackStyle + '/>';
   if (valid && rr.ratio > 0.0005){
     const r0 = clamp(rr.ratio, 0, 1);
     const dash = r0 >= 0.9995 ? (C + ' ' + C) : ((C * r0) + ' ' + C);
-    const col = rr.col || '#34e672';
-    const hl = rr.hl_col || col;
-    const glow = rr.working
-      ? ('drop-shadow(0 0 2.4px ' + col + ') drop-shadow(0 0 4.5px ' + hexA(col,.7) + ')')
-      : ('drop-shadow(0 0 1.6px ' + col + ')');
-    const common = 'cx="50" cy="50" r="40" fill="none" stroke-linecap="round" transform="rotate(-90 50 50)" stroke-dasharray="' + dash + '"';
-    out += '<circle ' + common + ' stroke="' + col + '" stroke-width="11" style="filter:' + glow + '"/>';
-    out += '<circle ' + common + ' stroke="' + hl + '" stroke-width="3.2" opacity="0.88"/>';
+    const glow = 'drop-shadow(0 0 2px ' + hexA(col, rr.working ? .54 : .40) + ') drop-shadow(0 0 5px ' + hexA(col, rr.working ? .24 : .16) + ')';
+    svg += '<circle cx="50" cy="50" r="40" fill="none" stroke-linecap="round" transform="rotate(-90 50 50)" stroke-dasharray="' + dash + '" stroke="' + escAttr(col) + '" stroke-width="8.5" style="filter:' + glow + '"/>';
   }
-  out += '</svg>';
-  return out;
+  if (valid && rr.working){
+    svg += '<circle class="agent-ring-core" cx="50" cy="50" r="9.5" fill="' + escAttr(col) + '"/>';
+  } else if (valid){
+    svg += '<circle cx="50" cy="50" r="8.5" fill="' + escAttr(col) + '" opacity="0.86"/>';
+  } else if (isErr){
+    svg += '<circle cx="50" cy="50" r="8.5" fill="rgba(218,78,86,0.75)"/>';
+  } else {
+    svg += '<circle cx="50" cy="50" r="8" fill="rgba(148,163,184,0.28)"/>';
+  }
+  svg += '</svg>';
+  return svg;
 }
 
-function microbarHtml(width, ratio, col){
-  const w = (typeof ratio === 'number' && isFinite(ratio)) ? clamp(ratio, 0, 1) * 100 : 0;
-  return '<div class="microbar" style="width:' + width + 'px"><div class="microbar-fill" style="width:' + w.toFixed(1) + '%;background:' + col + ';box-shadow:0 0 4px ' + hexA(col,.85) + ',0 0 8px ' + hexA(col,.45) + '"></div></div>';
+function dockShortLabel(name, maxLen){
+  const lim = maxLen || 6;
+  const s = String(name || '').trim();
+  if (s.length > lim) return s.slice(0, Math.max(1, lim - 1)) + '…';
+  return s;
 }
 
 function dockTopHtml(peek){
@@ -1101,35 +1439,75 @@ function dockTopHtml(peek){
   const states = peek.states || {};
   const rings = peek.rings || {};
   const visible = Array.isArray(peek.visible) ? peek.visible : ACTIVITY_ORDER;
-  let caps = '';
-  for (const name of visible){
-    const st = states[name] || 'offline';
-    if (PEEK_RING_ORDER.includes(name)){
-      const rr = Object.assign({ratio:null, col:'#27303f', hl_col:'#27303f', working: st === 'working'}, rings[name] || {});
-      caps += '<div class="cap cap-mini ' + st + '" data-probe-working="' + (st === 'working' ? '1' : '0') + '">' +
-        miniRingSvg(rr) + '<span class="cap-name">' + esc(name) + '</span></div>';
-    } else {
-      const badge = name === 'DSH'
-        ? '<span class="cap-badge" style="color:' + peek.dsh_col + '" data-tip="' + escAttr(peek.dsh_tip || '') + '">' + esc(peek.dsh_badge || '') + '</span>'
+  const quotaTools = visible.filter(n => PEEK_RING_ORDER.includes(n));
+  const statusTools = visible.filter(n => !PEEK_RING_ORDER.includes(n));
+  const parts = [];
+
+  if (quotaTools.length){
+    let g = '';
+    for (const name of quotaTools){
+      const st = states[name] || 'offline';
+      const rr = Object.assign({ratio:null, col:'#27303f', working: st === 'working', error: false, error_tip: ''}, rings[name] || {});
+      const valid = typeof rr.ratio === 'number' && isFinite(rr.ratio);
+      const isErr = !valid && !!rr.error;
+      const pctNum = valid ? String(Math.round(clamp(rr.ratio, 0, 1) * 100)) : '—';
+      const isZCode = name === 'ZCode';
+      const cornerBadge = (isZCode && peek.zcode_badge)
+        ? '<span class="dock-corner-badge ' + (peek.zcode_peak ? 'red' : 'green') + '">' + esc(peek.zcode_badge) + '</span>'
         : '';
-      caps += '<div class="cap cap-mini ' + st + '" data-probe-working="' + (st === 'working' ? '1' : '0') + '">' +
-        '<span class="led"></span><span class="cap-name">' + esc(name) + '</span>' + badge + '</div>';
+      const tip = name + ' · ' + (valid ? pctNum + '%' : (isErr ? (rr.error_tip || '获取失败') : '—')) + ' · ' + (STATE_LABEL[st] || st) +
+        (isZCode && peek.zcode_tip ? (' · ' + peek.zcode_tip) : '');
+      g += '<div class="dock-tile ' + st + '" data-dock-key="q:' + escAttr(name) + '" data-ring-sig="' + escAttr(miniRingSig(rr)) + '" data-probe-working="' + (st === 'working' ? '1' : '0') + '" data-tip="' + escAttr(tip) + '">' +
+        cornerBadge +
+        miniRingSvg(rr) +
+        '<span class="dock-lbl' + (isErr ? ' is-err' : '') + '">' + esc(SHORT_NAME[name] || name) + '</span></div>';
     }
+    parts.push(g);
   }
-  const tok = peek.token || {txt:'—', col:'#7f8a9b', ratio:null, bar_col:'#212a38'};
-  let tail = (caps ? '<div class="dock-vsep"></div>' : '') + '<div class="dock-tok">' +
-    '<div class="dock-tok-line"><span class="dock-tok-lbl">Token</span><span class="dock-tok-val" style="color:' + tok.col + '">' + esc(tok.txt) + '</span></div>' +
-    microbarHtml(52, tok.ratio, tok.bar_col) + '</div>';
+
+  if (statusTools.length){
+    let g = '';
+    for (const name of statusTools){
+      const st = states[name] || 'offline';
+      const isDsh = name === 'DSH';
+      const cornerBadge = (isDsh && peek.dsh_badge)
+        ? '<span class="dock-corner-badge ' + (peek.dsh_badge === '高峰' ? 'red' : 'green') + '">' + esc(peek.dsh_badge) + '</span>'
+        : '';
+      const tip = isDsh
+        ? (peek.dsh_tip || ('DSH · ' + (STATE_LABEL[st] || st)))
+        : (name + ' · ' + (STATE_LABEL[st] || st));
+      g += '<div class="dock-tile ' + st + '" data-dock-key="s:' + escAttr(name) + '" data-state="' + escAttr(st) + '" data-probe-working="' + (st === 'working' ? '1' : '0') + '" data-tip="' + escAttr(tip) + '">' +
+        cornerBadge +
+        statusRingSvgHtml(st, 'dock-status-ring') +
+        '<span class="dock-lbl">' + esc(SHORT_NAME[name] || name) + '</span></div>';
+    }
+    parts.push(g);
+  }
+
+  const tok = peek.token || {txt:'—', col:'#7f8a9b', ratio:null, bar_col:'#212a38', error:false, error_tip:''};
+  const tokRingCol = tok.ring_col || tok.bar_col || '#3cb8f5';
+  const tokHasVal = tok.txt && tok.txt !== '—' && tok.txt !== '…';
+  const tokErr = !tokHasVal && !!tok.error;
+  const tokTip = 'Token Plan · ' + (tokErr ? (tok.error_tip || '获取失败') : (tok.txt || '—'));
+  const tokLblHtml = tokHasVal
+    ? '<span class="dock-lbl mono" style="color:' + escAttr(tok.col || '') + '">' + esc(tok.txt) + '</span>'
+    : '<span class="dock-lbl' + (tokErr ? ' is-err' : '') + '"' + (tokErr ? '' : ' style="color:var(--text-dim)"') + '>Token</span>';
+  const tokRr = {ratio: tok.ratio, col: tokRingCol, error: !!tok.error};
+  let sub = '<div class="dock-tile" data-dock-key="sub:token" data-ring-sig="' + escAttr(miniRingSig(tokRr)) + '" data-tip="' + escAttr(tokTip) + '">' +
+    miniRingSvg(tokRr) + tokLblHtml + '</div>';
   const deadlines = peek.deadlines || [];
-  if (deadlines.length){
-    tail += '<div class="dock-div"></div>';
-    for (const d of deadlines){
-      tail += '<div class="dock-entry">' +
-        '<div class="dock-entry-line"><span class="sub-dot" style="background:' + d.dot + '"></span><span class="sub-text" style="color:' + d.text_col + '">' + esc(d.text) + '</span></div>' +
-        microbarHtml(32, d.bar_ratio, d.bar_col) + '</div>';
-    }
+  for (let i = 0; i < deadlines.length; i++){
+    const d = deadlines[i];
+    const tipAttr = d.tip ? ' data-tip="' + escAttr(d.tip) + '"' : '';
+    const barRatio = typeof d.bar_ratio === 'number' ? d.bar_ratio : d.ring_ratio;
+    const dlRr = {ratio: barRatio, col: d.bar_col || '#3cb8f5'};
+    sub += '<div class="dock-tile" data-dock-key="sub:dl:' + i + '" data-ring-sig="' + escAttr(miniRingSig(dlRr)) + '"' + tipAttr + '>' +
+      miniRingSvg(dlRr) +
+      '<span class="dock-lbl mono" style="color:' + escAttr(d.text_col || '') + '">' + esc(d.text) + '</span></div>';
   }
-  return '<div class="dock-top">' + caps + tail + '</div>';
+  parts.push(sub);
+
+  return '<div class="dock-top">' + parts.join('<div class="dock-vsep"></div>') + '</div>';
 }
 
 function dockSideHtml(peek){
@@ -1143,26 +1521,55 @@ function dockSideHtml(peek){
   let html = '';
   for (const name of ringTools){
     const st = states[name] || 'offline';
-    const rr = Object.assign({ratio:null, col:'#27303f', hl_col:'#27303f', working: st === 'working'}, rings[name] || {});
-    html += '<div class="side-ring-card ' + st + '" data-probe-working="' + (st === 'working' ? '1' : '0') + '">' +
-      miniRingSvg(rr) + '<span class="side-name">' + esc(SHORT_NAME[name] || name) + '</span></div>';
+    const rr = Object.assign({ratio:null, col:'#27303f', working: st === 'working', error: false, error_tip: ''}, rings[name] || {});
+    const valid = typeof rr.ratio === 'number' && isFinite(rr.ratio);
+    const isErr = !valid && !!rr.error;
+    const pctNum = valid ? String(Math.round(clamp(rr.ratio, 0, 1) * 100)) : '—';
+    const isZCode = name === 'ZCode';
+    const cornerBadge = (isZCode && peek.zcode_badge)
+      ? '<span class="dock-corner-badge ' + (peek.zcode_peak ? 'red' : 'green') + '">' + esc(peek.zcode_badge) + '</span>'
+      : '';
+    const tip = name + ' · ' + (valid ? pctNum + '%' : (isErr ? (rr.error_tip || '获取失败') : '—')) + ' · ' + (STATE_LABEL[st] || st) +
+      (isZCode && peek.zcode_tip ? (' · ' + peek.zcode_tip) : '');
+    html += '<div class="side-ring-tile ' + st + '" data-dock-key="q:' + escAttr(name) + '" data-ring-sig="' + escAttr(miniRingSig(rr)) + '" data-probe-working="' + (st === 'working' ? '1' : '0') + '" data-tip="' + escAttr(tip) + '">' +
+      cornerBadge + miniRingSvg(rr) + '<span class="side-name' + (isErr ? ' is-err' : '') + '">' + esc(SHORT_NAME[name] || name) + '</span></div>';
   }
   if (ringTools.length && ledTools.length) html += '<div class="side-div"></div>';
   for (const name of ledTools){
     const st = states[name] || 'offline';
-    html += '<div class="side-cap cap ' + st + '" data-probe-working="' + (st === 'working' ? '1' : '0') + '">' +
-      '<span class="led"></span><span class="cap-name">' + esc(SHORT_NAME[name] || name) + '</span></div>';
+    const isDsh = name === 'DSH';
+    const cornerBadge = (isDsh && peek.dsh_badge)
+      ? '<span class="dock-corner-badge ' + (peek.dsh_badge === '高峰' ? 'red' : 'green') + '">' + esc(peek.dsh_badge) + '</span>'
+      : '';
+    const tip = isDsh
+      ? (peek.dsh_tip || ('DSH · ' + (STATE_LABEL[st] || st)))
+      : (name + ' · ' + (STATE_LABEL[st] || st));
+    html += '<div class="side-status-tile ' + st + '" data-dock-key="s:' + escAttr(name) + '" data-state="' + escAttr(st) + '" data-probe-working="' + (st === 'working' ? '1' : '0') + '" data-tip="' + escAttr(tip) + '">' +
+      cornerBadge + statusRingSvgHtml(st, 'side-status-ring') + '<span class="side-name">' + esc(SHORT_NAME[name] || name) + '</span></div>';
   }
-  if (ringTools.length || ledTools.length) html += '<div class="side-div2"></div>';
-  const tok = peek.token || {txt:'—', col:'#7f8a9b', ratio:null, bar_col:'#212a38'};
-  html += '<div class="side-token" style="color:' + tok.col + '">' + esc(tok.txt) + '</div>';
-  html += '<div class="microbar side-token-bar">' +
-    ((typeof tok.ratio === 'number')
-      ? '<div class="microbar-fill" style="width:' + (clamp(tok.ratio,0,1)*100).toFixed(1) + '%;background:' + tok.bar_col + ';box-shadow:0 0 4px ' + hexA(tok.bar_col,.85) + ',0 0 8px ' + hexA(tok.bar_col,.45) + '"></div>' : '') +
+  if (ringTools.length || ledTools.length) html += '<div class="side-div"></div>';
+  const tok = peek.token || {txt:'—', col:'#7f8a9b', ratio:null, bar_col:'#212a38', error:false, error_tip:''};
+  const tokRingCol = tok.ring_col || tok.bar_col || '#3cb8f5';
+  const tokHasVal = tok.txt && tok.txt !== '—' && tok.txt !== '…';
+  const tokErr = !tokHasVal && !!tok.error;
+  const tokTip = 'Token Plan · ' + (tokErr ? (tok.error_tip || '获取失败') : (tok.txt || '—'));
+  const tokSideLbl = tokHasVal
+    ? '<span class="side-name mono" style="color:' + escAttr(tok.col || '') + '">' + esc(tok.txt) + '</span>'
+    : '<span class="side-name' + (tokErr ? ' is-err' : '') + '"' + (tokErr ? '' : ' style="color:var(--text-dim)"') + '>Token</span>';
+  const tokRr = {ratio: tok.ratio, col: tokRingCol, error: !!tok.error};
+  html += '<div class="side-sub-tile" data-dock-key="sub:token" data-ring-sig="' + escAttr(miniRingSig(tokRr)) + '" data-tip="' + escAttr(tokTip) + '">' +
+    miniRingSvg(tokRr) + tokSideLbl +
   '</div>';
   const deadlines = peek.deadlines || [];
-  for (const d of deadlines){
-    html += '<div class="side-entry"><span class="sub-dot" style="background:' + d.dot + '"></span><span class="sub-text" style="color:' + d.text_col + '">' + esc(d.text) + '</span></div>';
+  for (let i = 0; i < deadlines.length; i++){
+    const d = deadlines[i];
+    const tipAttr = d.tip ? ' data-tip="' + escAttr(d.tip) + '"' : '';
+    const barRatio = typeof d.bar_ratio === 'number' ? d.bar_ratio : d.ring_ratio;
+    const dlRr = {ratio: barRatio, col: d.bar_col || '#3cb8f5'};
+    html += '<div class="side-sub-tile" data-dock-key="sub:dl:' + i + '" data-ring-sig="' + escAttr(miniRingSig(dlRr)) + '"' + tipAttr + '>' +
+      miniRingSvg(dlRr) +
+      '<span class="side-name mono" style="color:' + escAttr(d.text_col || '') + '">' + esc(d.text) + '</span>' +
+    '</div>';
   }
   return '<div class="dock-side' + (deadlines.length ? '' : ' no-entries') + '">' + html + '</div>';
 }
@@ -1190,6 +1597,66 @@ function measureDock(edge){
   }
 }
 
+function patchDockDom(container, html){
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const existingMap = new Map();
+  for (const el of container.querySelectorAll('[data-dock-key]')){
+    existingMap.set(el.getAttribute('data-dock-key'), el);
+  }
+  const newTiles = tpl.content.querySelectorAll('[data-dock-key]');
+  if (newTiles.length !== existingMap.size) return false;
+  for (const newTile of newTiles){
+    const key = newTile.getAttribute('data-dock-key');
+    const oldTile = existingMap.get(key);
+    if (!oldTile) return false;
+    if (oldTile.className !== newTile.className) oldTile.className = newTile.className;
+    const pw = newTile.getAttribute('data-probe-working');
+    if (pw != null){
+      if (oldTile.getAttribute('data-probe-working') !== pw) oldTile.setAttribute('data-probe-working', pw);
+    } else if (oldTile.hasAttribute('data-probe-working')){
+      oldTile.removeAttribute('data-probe-working');
+    }
+    setTip(oldTile, newTile.getAttribute('data-tip') || '');
+    const oldBadge = oldTile.querySelector('.dock-corner-badge');
+    const newBadge = newTile.querySelector('.dock-corner-badge');
+    if (oldBadge && newBadge){
+      if (oldBadge.className !== newBadge.className) oldBadge.className = newBadge.className;
+      if (oldBadge.textContent !== newBadge.textContent) oldBadge.textContent = newBadge.textContent;
+    } else if (newBadge){
+      oldTile.insertBefore(newBadge.cloneNode(true), oldTile.firstChild);
+    } else if (oldBadge){
+      oldBadge.remove();
+    }
+    const oldLbl = oldTile.querySelector('.dock-lbl, .side-name');
+    const newLbl = newTile.querySelector('.dock-lbl, .side-name');
+    if (oldLbl && newLbl){
+      if (oldLbl.className !== newLbl.className) oldLbl.className = newLbl.className;
+      if (oldLbl.textContent !== newLbl.textContent) oldLbl.textContent = newLbl.textContent;
+      const newCss = newLbl.style.cssText;
+      if (oldLbl.style.cssText !== newCss) oldLbl.style.cssText = newCss;
+    }
+    if (newTile.hasAttribute('data-state')){
+      const st = newTile.getAttribute('data-state');
+      if (oldTile.getAttribute('data-state') !== st){
+        const oldSvg = oldTile.querySelector('svg');
+        const newSvg = newTile.querySelector('svg');
+        if (oldSvg && newSvg) oldTile.replaceChild(newSvg.cloneNode(true), oldSvg);
+        oldTile.setAttribute('data-state', st);
+      }
+    } else if (newTile.hasAttribute('data-ring-sig')){
+      const rsig = newTile.getAttribute('data-ring-sig');
+      if (oldTile.getAttribute('data-ring-sig') !== rsig){
+        const oldSvg = oldTile.querySelector('svg');
+        const newSvg = newTile.querySelector('svg');
+        if (oldSvg && newSvg) oldTile.replaceChild(newSvg.cloneNode(true), oldSvg);
+        oldTile.setAttribute('data-ring-sig', rsig);
+      }
+    }
+  }
+  return true;
+}
+
 function renderDock(){
   if (!S) return;
   const ws = S.window_state || {};
@@ -1204,6 +1671,8 @@ function renderDock(){
       probeSegs = [];
       lastDockReport = '';
       lastDockSig = '';
+      lastDockStructSig = '';
+      lastDockMeasureSig = '';
     }
     return;
   }
@@ -1211,22 +1680,40 @@ function renderDock(){
   const layoutSig = edge + '|' + ws.stage + '|' + JSON.stringify(peek);
   if (layoutSig === lastDockSig) return;
   lastDockSig = layoutSig;
+  const structSig = edge + '|' + ws.stage + '|' +
+    (Array.isArray(peek.visible) ? peek.visible.join(',') : '') +
+    '|dl:' + ((peek.deadlines && peek.deadlines.length) || 0);
   const html = edge === 'top' ? dockTopHtml(peek) : dockSideHtml(peek);
   viewDock.className = 'view view-dock edge-' + edge;
   if (ws.stage === 'peek'){
-    viewDock.innerHTML = html;
+    if (structSig === lastDockStructSig && viewDock.firstElementChild && patchDockDom(viewDock, html)){
+      // 原地增量更新成功，保留正在旋转的 SVG 动画节点
+    } else {
+      viewDock.innerHTML = html;
+      lastDockStructSig = structSig;
+    }
   } else if (viewDock.innerHTML !== ''){
     viewDock.innerHTML = '';
+    lastDockStructSig = '';
   }
-  // 测量层仅在吸附且 peek/probe 时更新，避免无意义回流
+  // 测量层仅在吸附且布局尺寸可能变化时更新，避免无意义回流
   if (ws.stage === 'peek' || ws.stage === 'probe'){
-    dockMeasure.innerHTML = html;
-    requestAnimationFrame(() => {
-      if (!S) return;
-      const ws2 = S.window_state || {};
-      if (((ws2.edge && ws2.edge !== 'none') ? ws2.edge : null) !== edge) return;
-      measureDock(edge);
-    });
+    const states = peek.states || {};
+    const workingNames = Object.keys(states).filter(k => states[k] === 'working').sort().join(',');
+    const tokTxt = (peek.token && peek.token.txt) || '';
+    const dlTexts = (peek.deadlines || []).map(d => d.text || '').join(',');
+    const measureSig = structSig + '|w:' + workingNames + '|tok:' + tokTxt + '|dlt:' + dlTexts +
+      '|dsh:' + (peek.dsh_badge || '') + '|zc:' + (peek.zcode_badge || '');
+    if (measureSig !== lastDockMeasureSig){
+      lastDockMeasureSig = measureSig;
+      dockMeasure.innerHTML = html;
+      requestAnimationFrame(() => {
+        if (!S) return;
+        const ws2 = S.window_state || {};
+        if (((ws2.edge && ws2.edge !== 'none') ? ws2.edge : null) !== edge) return;
+        measureDock(edge);
+      });
+    }
   }
 }
 
@@ -1312,6 +1799,8 @@ function renderAll(){
   if (ws.dragging) cls.push('dragging');
   if (ws.resizing) cls.push('resizing');
   if (modal) cls.push('modal-open');
+  const pStates = (S.peek && S.peek.states) || (S.activity && S.activity.states) || {};
+  if (Object.values(pStates).some(st => st === 'working')) cls.push('has-working');
   const nextBodyCls = cls.join(' ');
   if (document.body.className !== nextBodyCls) document.body.className = nextBodyCls;
   applyGlassVars(ws.material || 'liquid', ws.glass_opacity || 93);
@@ -1853,6 +2342,8 @@ function handleAction(act, el){
       if (btn) btn.classList.add('spinning');
       a.refresh_live().catch(()=>{});
     }
+  } else if (act === 'open-activity'){
+    openModal('activity');
   } else if (act === 'settings'){
     if (S && S.window_state && S.window_state.collapsed && api()){
       api().toggle_collapse().then(() => openModal('appearance')).catch(() => openModal('appearance'));
@@ -1984,8 +2475,8 @@ document.addEventListener('pointerdown', function(e){
   docDown = {x: e.clientX, y: e.clientY};
   if (e.target.closest('#modalRoot') || e.target.closest('#ctxMenu')) return;
   const dragTarget = e.target.closest('#viewDock, #viewProbe, [data-drag="1"]');
-  if (dragTarget && !e.target.closest('button, input, select, .ring-badge, [data-no-drag]') &&
-      (dragTarget.id === 'viewDock' || dragTarget.id === 'viewProbe' || !e.target.closest('.ring-card, .bar-row, .other-card'))){
+  if (dragTarget && !e.target.closest('button, input, select, .tile-badge, [data-no-drag]') &&
+      (dragTarget.id === 'viewDock' || dragTarget.id === 'viewProbe' || !e.target.closest('.ring-tile, .agent-tile'))){
     e.preventDefault();
     const a = api();
     if (a && a.begin_drag) a.begin_drag().catch(()=>{});
@@ -2111,6 +2602,7 @@ async function boot(){
       renderAll();
     }
   } catch (err){
+    document.body.classList.remove('booting');
     reportErr(err);
   }
 }
